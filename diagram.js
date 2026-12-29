@@ -169,16 +169,19 @@ export function draw(c, m, ref, k, angle, sails) {
   g += path([boom(0.9), project(L * 0.32, 0, 50), boom(0.7)], '#789ba9', 1)
   const mastLine = (a) => points(44, (t) => mast(a, t))
   g += path(mastLine(m), ink, 6) + path(mastLine(m), ['bend', 'rake'].includes(k) ? gold : ice, 3)
-  if (k === 'stay') {
+  const lead = mast(m, 0.37, 0, 90)
+  if (k === 'stay' || k === 'frontPull') {
     const front = project(L, 0, 95)
     g += path(
       points(28, (t) => {
         const p = between(hounds, front, t)
         return [p[0] + (3 - m.stay) * Math.sin(Math.PI * t) * 2.7 * cos, p[1]]
       }),
-      gold,
+      k === 'stay' ? gold : ice,
       2 + 0.27 * m.stay,
     )
+    if (k === 'frontPull')
+      g += path([mast(m, 0.18, 0, 90), lead, hounds], gold, 3)
   }
   if (k === 'rake') {
     g += path([stern, top], gold, 2)
@@ -197,7 +200,7 @@ export function draw(c, m, ref, k, angle, sails) {
     )
     g += dot(end, 3, k === 'side' ? gold : teal) + dot(chain(s), 3, teal)
   }
-  g += path([forest, hounds], k === 'frontPull' ? gold : teal, 2 + 0.34 * m.frontPull)
+  g += path([forest, hounds], teal, 2)
   if (['chock', 'pull', 'step'].includes(k))
     g += path([project(m.step - 350), project(m.step + 350)], gold, 5)
   g +=
@@ -224,7 +227,7 @@ export function draw(c, m, ref, k, angle, sails) {
     rake: top,
     side: between(spread(m, -1), chain(-1), 0.52),
     stay: between(hounds, bow, 0.58),
-    frontPull: between(hounds, forest, 0.55),
+    frontPull: lead,
     bend: mast(m, 0.49),
     deflect: spread(m, -1),
     spread: spread(m, -1),
@@ -236,7 +239,7 @@ export function draw(c, m, ref, k, angle, sails) {
     rake: 'マストトップ',
     side: 'サイドステイ',
     stay: 'フォアステイ',
-    frontPull: 'ジブの前縁',
+    frontPull: 'ジブハリヤード',
     bend: 'マストの曲がり',
     deflect: '後退量 D',
     spread: 'スプレッダー',
@@ -390,21 +393,31 @@ export function detail(k, m, ref) {
     }
     ends('左舷', '右舷')
   } else if (k === 'frontPull' || k === 'stay') {
-    g += path(
-      [
-        [22, 7],
-        [22, 75],
-        [159, 75],
-      ],
-      dark,
-      2,
-    )
-    for (const old of [true, false])
-      g += line(
-        points(18, (t) => [22 + 136 * t, 7 + t * 68 + (3 - (old ? b : a)) * 3.6 * Math.sin(Math.PI * t)]),
-        old,
-      )
-    ends('マスト', '艇首 →')
+    // A rig with a separate permanent stay and a wire inside the luff. Not a load model.
+    const stay = k === 'stay'
+    const outer = (v) => points(24, (t) => [
+      105 + 205 * t, 10 + t * 97 - (3 - v) * 4.8 * Math.sin(Math.PI * t),
+    ])
+    const mark = (v) => 69 + v * 7
+    g += path([[105, 6], [105, 107], [312, 107]], dark, 3)
+    g += poly([[119, 30], [119, 94], [255, 107]], '#d8eeed', '#8cbbbc', 1)
+    g += path([[119, 30], [255, 107]], '#006e72', 3)
+    if (stay && a !== b) g += line(outer(b), true)
+    g += path(outer(m.stay), stay ? hot : cold, stay ? 3 : 2)
+    g += path([[119, 30], [105, 10], [95, 14], [95, 98]], stay ? cold : hot, stay ? 2 : 3)
+    g += dot([105, 10], 4, ice) + dot([119, 30], 3, teal)
+    if (!stay) {
+      if (a !== b) g += line([[85, mark(b)], [102, mark(b)]], true)
+      g += path([[84, mark(a)], [102, mark(a)]], hot, 4)
+    }
+    const label = (x, y, s, color = dark) =>
+      text(x, y, s, color, 14, 'start', 'font-weight="650" paint-order="stroke" stroke="white" stroke-width="3"')
+    g += label(4, 24, 'ジブ', stay ? dark : hot) + label(4, 42, 'ハリヤード', stay ? dark : hot)
+    g += label(207, 19, 'フォアステイ', stay ? hot : dark)
+    g += path([[245, 25], [232, 70 - (3 - m.stay) * 4.45]], cold, 1)
+    g += label(128, 87, 'ジブ前縁', '#006e72')
+    g += label(265, 98, '艇首')
+    if (!stay) g += label(4, 84, '引き量の印')
   } else {
     g += path(
       [
@@ -421,7 +434,7 @@ export function detail(k, m, ref) {
         old,
       )
     }
-    if (k === 'chock')
+    if (k === 'chock' && a > 0)
       g += poly(
         [
           [101 - a, 43],

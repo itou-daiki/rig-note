@@ -99,6 +99,7 @@ test('全ての実測欄で空欄・上下限と中間の値を保存復元で�
       foreWire: '3 mm 1×19',
       gauge: 'PT-1',
       front: 'フォアステイ',
+      jib: '揚げた',
     }
     for (const [k, [, , min, max]] of Object.entries(rig.readings(boat.c))) {
       for (let i = 0; i <= 10; i++) {

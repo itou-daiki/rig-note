@@ -47,17 +47,25 @@ function wireKnown(raw) {
     construction.test(wire) && /[1-9]/.test(wire.replace(construction, '')) && !/不明|未確認|\?/.test(wire)
   )
 }
+// Old backups may contain metres typed into an mm field. Never rescale a saved reading.
+export function suspectUnit(k, raw) {
+  return (k === 'rake' || k === 'step') && +raw > 0 && +raw < 1000
+}
+const different = (a, b, k) => (a[k] || '').trim() !== (b[k] || '').trim()
+const measured = ['rake', 'step', 'bend', 'spread', 'deflect', 'port', 'star', 'fore']
 export function incompatible(k, a, b) {
   const front = k === 'fore'
-  if (!front && !['port', 'star'].includes(k)) return ''
-  const wire = front ? 'foreWire' : 'wire'
   const issues = []
+  if (suspectUnit(k, a[k]) || suspectUnit(k, b[k])) issues.push('単位 mm')
+  if (measured.includes(k) && different(a, b, 'method')) issues.push('計測条件')
+  if (!front && !['port', 'star'].includes(k)) return issues.join('・')
+  const wire = front ? 'foreWire' : 'wire'
   const gauges = [a.gauge?.trim(), b.gauge?.trim()]
   if (gauges.some((g) => !g || /不明|未確認|[?？]/.test(g))) issues.push('ゲージ')
   else if (gauges[0] !== gauges[1]) issues.push('ゲージ違い')
   if (!wireKnown(a[wire]) || a[wire].trim() !== b[wire]?.trim()) issues.push('径・構成')
   if (front && (!a.front || a.front !== b.front)) issues.push('測定箇所')
-  if (front && a.jib !== b.jib) issues.push('ジブの状態')
+  if (front && (!a.jib || a.jib !== b.jib)) issues.push('ジブの状態')
   return issues.join('・')
 }
 export function delta(k, a, b) {
@@ -101,7 +109,9 @@ export function today(date = new Date()) {
   return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 // Optional additions to v1. Migrate old cards without inventing observations.
-const sessionFields = { source: '', focus: '', hypothesis: '', partner: '', method: '', jib: '' }
+const sessionFields = {
+  source: '', focus: '', hypothesis: '', partner: '', method: '', jib: '', direction: '', crew: '',
+}
 export function nextSession(c, prev) {
   return { ...blank(c), source: prev.id, mast: prev.mast, sail: prev.sail }
 }
@@ -225,6 +235,8 @@ export function overlay(c, a, b) {
   const ref = base(c),
     m = base(c),
     used = []
+  // The practice model assumes one fixed mast. It cannot align two different spars.
+  if (different(a, b, 'mast') || different(a, b, 'method')) return { ref, m, used }
   for (const [k, f] of Object.entries(fields(c))) {
     if (['stay', 'frontPull', 'side', 'pull'].includes(k)) continue
     const values = [a[k], b[k]].map(parseReading)

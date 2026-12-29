@@ -1104,3 +1104,118 @@ td:last-child {
     font-size: 16px;
   }
 }
+
+/* Keep the two wires and the halyard leg readable at phone width. */
+.cause.front-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.front-lines .mini svg {
+  max-height: 132px;
+}
+.front-lines .mini small,
+.grid small[role="alert"] {
+  font-size: 13px;
+}
+.grid small[role="alert"] {
+  color: var(--orange);
+}
+.sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(21%, 78px) minmax(0, 1fr);
+  gap: clamp(4px, 1.5vw, 14px);
+  align-items: center;
+  background: #edf6f6;
+  border-radius: 8px;
+  padding: 8px;
+}
+.sides svg {
+  width: 100%;
+  color: var(--ink);
+}
+.sides :is(.port, .star) {
+  stroke: var(--teal);
+  stroke-width: 3;
+  stroke-dasharray: 4 2;
+}
+.sides:has(#f-port:focus) .port,
+.sides:has(#f-star:focus) .star {
+  stroke: var(--orange);
+  stroke-width: 6;
+  stroke-dasharray: none;
+}
+.sides label {
+  max-width: 270px;
+}
+.sides label:first-child {
+  margin-left: auto;
+  width: 100%;
+}
+.sides label:focus-within {
+  color: var(--orange);
+}
+.observations .exception {
+  padding-left: 10px;
+  border-left: 2px dashed #6f8b97;
+  margin-block: 4px;
+}
+.observations .conditions {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid #aecbcc;
+}
+.rake-scale {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  max-width: 520px;
+}
+.rake-scale > div {
+  position: relative;
+  flex-basis: 100%;
+  height: 43px;
+}
+.rake-scale > div::before {
+  content: '';
+  position: absolute;
+  inset: 30px 8% 3px;
+  background: linear-gradient(to right, #658796 1px, transparent 1px) 0 0 / var(--pitch) 100%;
+  border-top: 1px solid #658796;
+  box-shadow: 1px 0 #658796;
+}
+.rake-scale span {
+  position: absolute;
+  transform: translateX(-50%);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.rake-scale span:last-child {
+  color: var(--teal);
+}
+.rake-scale span::after {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 4px auto;
+  border: 2px solid;
+  border-radius: 50%;
+  background: white;
+}
+.rake-scale span:last-child::after {
+  background: currentColor;
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+.rake-scale small {
+  font-size: 12px;
+  width: 16%;
+  text-align: center;
+}
+.rake-scale small:nth-child(3) {
+  width: auto;
+}

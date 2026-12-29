@@ -2,6 +2,8 @@ const assert = require('node:assert/strict')
 const { webkit, chromium } = require('playwright')
 const http = require('node:http')
 const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
 const engine = process.env.ENGINE === 'webkit' ? webkit : chromium
 // Serve built files under the same path as Pages. Stop the server, including open connections.
 const server = http.createServer((req, res) => {
@@ -127,6 +129,45 @@ async function repeatTrial(page, url, c) {
   assert.match(await page.innerText('.observations'), small ? /−5 mm/ : /\+5 mm/)
 }
 
+// A reload in one tab doesn't exercise restoring the app after quitting the browser.
+async function coldStart(port, url) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-note-offline-'))
+  const open = () => engine.launchPersistentContext(dir, { timeout: 120000 })
+  const { newBoat, blank, archive } = await import('../rig.js')
+  const boats = [newBoat('420', 'Test A'), newBoat('470', 'Test B')]
+  const a = { ...blank('470'), id: crypto.randomUUID(), rake: '6740' }
+  const b = { ...a, id: crypto.randomUUID(), source: a.id, rake: '6725' }
+  boats[1].logs = [{ ...b, id: crypto.randomUUID(), rake: '6760' }, b, a]
+  boats[1].draft = { ...blank('470'), source: b.id, star: '0', wind: '0' }
+  const address = url + '?boat=470#history'
+  let ctx
+  try {
+    await start(port)
+    ctx = await open()
+    const p = await ctx.newPage()
+    await p.addInitScript((data) => localStorage.setItem('rig-note.v1', data), archive(boats, boats[1].id))
+    await p.goto(address, { timeout: 60000 })
+    await p.waitForFunction(() => document.querySelector('#connection')?.textContent.includes('準備完了'))
+    await p.selectOption('#b', '1')
+    const expected = await p.innerText('#table')
+    assert.match(expected, /−15 mm/)
+    await ctx.close()
+    await stop()
+    ctx = await open()
+    const resumed = await ctx.newPage()
+    await resumed.goto(address, { timeout: 60000 })
+    assert.equal(await resumed.innerText('#table'), expected)
+    await resumed.click('nav a[href="#measure"]')
+    assert.equal(await resumed.inputValue('#f-star'), '0')
+    assert.equal(await resumed.inputValue('#f-wind'), '0')
+    assert.match(await resumed.innerText('#previous'), /#2/)
+    console.log(engine.name(), 'cold restart OK')
+  } finally {
+    await ctx?.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 ;(async () => {
   await start(0)
   const port = server.address().port
@@ -162,6 +203,7 @@ async function repeatTrial(page, url, c) {
   } finally {
     await b.close()
   }
+  await coldStart(port, url)
 })()
   .catch((e) => {
     console.error(e)
