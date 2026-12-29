@@ -388,6 +388,8 @@ const meta = {
 }
 const long = ['hypothesis', 'memo', 'next', 'result', 'method']
 const wide = [...long, 'partner', 'pin', 'halyard', 'pull']
+const sailingConditions = ['wind', 'sea', 'weight', 'partner']
+const sailingResults = ['speed', 'angle', 'helm', 'result', 'next']
 function groups(c) {
   return [
     [
@@ -399,7 +401,7 @@ function groups(c) {
       '張力と取り付け位置',
       ['gauge', 'wire', 'pin', 'port', 'star', 'halyard', 'jib', 'front', 'foreWire', 'fore', 'memo'],
     ],
-    ['帆走後の振り返り', ['speed', 'angle', 'helm', 'result', 'next']],
+    ['帆走後の振り返り', sailingResults],
   ]
 }
 function field(k, v) {
@@ -655,6 +657,31 @@ $('log').onsubmit = (e) => {
 }
 const labelOf = (v, i) =>
   v.date + '　#' + i + (v.wind ? '　' + v.wind + ' kt' : '') + (v.rake ? '　' + v.rake + ' mm' : '')
+
+// Keep this tab's choice across reloads and edits. A new outing starts its own comparison.
+const pairKey = (id) => key + '.pair.' + id
+function selectedPair({ id, logs }) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(pairKey(id)))
+    if (saved?.latest === logs[0].id) {
+      const a = logs.findIndex((l) => l.id === saved.a)
+      const b = logs.findIndex((l) => l.id === saved.b)
+      if (a >= 0 && b >= 0 && a !== b) return [a, b]
+    }
+  } catch {
+    // Tab storage may be disabled independently of record storage.
+  }
+  const before = logs.findIndex((l) => l.id === logs[0].source)
+  return [before > 0 ? before : 1, 0]
+}
+function rememberPair(id, pair) {
+  try {
+    if (pair) sessionStorage.setItem(pairKey(id), JSON.stringify(pair))
+    else sessionStorage.removeItem(pairKey(id))
+  } catch {
+    // A failed view preference must not block a comparison or a save.
+  }
+}
 function historyPage() {
   const logs = boat.logs
   $('jumpLogs').hidden = logs.length < 2
@@ -688,7 +715,7 @@ function historyPage() {
       $('compare').innerHTML += '<p>「次回に使う」で前回の設定を見ながら、今回の実測を記録できます。</p>'
     return
   }
-  const before = logs.findIndex((l) => l.id === logs[0].source)
+  const [before, after] = selectedPair(boat)
   const list = (id, label, i) =>
     '<label>' +
     label +
@@ -699,47 +726,58 @@ function historyPage() {
     '</select></label>'
   $('compare').innerHTML =
     '<div class="pair">' +
-    list('a', '調整前', before > 0 ? before : 1) +
-    list('b', '調整後', 0) +
+    list('a', '調整前', before) +
+    list('b', '調整後', after) +
     '</div><div id="table"></div>'
   $('a').onchange = $('b').onchange = compare
   compare()
 }
 function comparisonNotes(a, b, num) {
-  const warnings = []
-  for (const k of ['wind', 'sea', 'partner', 'weight', 'mast', 'sail', 'method']) {
-    const label = (num[k] || meta[k])[0]
-    if (!a[k].trim() || !b[k].trim()) {
-      if (['wind', 'sea', 'partner'].includes(k) || a[k] || b[k]) warnings.push(label + 'が未記入')
-    } else if (num[k] ? +a[k] !== +b[k] : a[k].trim() !== b[k].trim()) warnings.push(label + 'が違います')
-  }
-  for (const k of ['port', 'star', 'fore']) {
-    if (!a[k] || !b[k]) continue
-    const reason = incompatible(k, a, b)
-    if (reason) warnings.push(num[k][0] + 'は' + reason + 'を確認')
-  }
+  const label = (k) => (num[k] || meta[k])[0]
   const { count, changed, missing } = differences(boat.c, a, b)
-  const labels = (keys) => keys.map((k) => (num[k] || meta[k])[0]).join('、')
+  const excluded = []
+  for (const k of ['port', 'star', 'fore']) {
+    if (!a[k].trim() || !b[k].trim()) continue
+    const reason = incompatible(k, a, b)
+    if (reason) excluded.push(label(k) + '（' + reason + '）')
+  }
+  const warnings = [],
+    different = [],
+    unknown = []
+  for (const k of [...sailingConditions, 'mast', 'sail', 'method']) {
+    const left = a[k].trim(),
+      right = b[k].trim()
+    if (!left || !right) {
+      if (['wind', 'sea', 'partner'].includes(k) || left || right) unknown.push(label(k))
+    } else if (num[k] ? +left !== +right : left !== right) {
+      if (k === 'wind') warnings.push('風速が違います（' + Number(left) + ' → ' + Number(right) + ' kt）')
+      else different.push(label(k))
+    }
+  }
+  if (different.length) warnings.push(different.join('、') + 'が違います')
+  if (unknown.length) warnings.push(unknown.join('、') + 'が未記入')
+  const diff = (k) => {
+    const value = num[k] ? ' ' + delta(k, a, b) + ' ' + num[k][1] : ''
+    return '<span>' + label(k) + value + '</span>'
+  }
   const summary = changed.length
-    ? '差が出た項目　' + labels(changed)
+    ? (a.method.trim() === b.method.trim() ? '設定の差' : '記入値の差') + '　' + changed.map(diff).join('、')
     : count
       ? '比較できた' + count + '項目に差はありません。'
-      : '条件が揃った共通の測定値・設定がありません。'
-  const follow =
-    changed.length > 1
-      ? '他の箇所も連動して変わった可能性があります。意図して変えた箇所を確認しましょう。'
-      : ''
-  return (
-    '<div class="observations"><p><b>' +
-    summary +
-    '</b></p>' +
-    (follow ? '<p>' + follow + '</p>' : '') +
-    (missing.length ? '<p>片方だけ記入　' + labels(missing) + '</p>' : '') +
-    (warnings.length
-      ? '<p class="caution">' + warnings.join(' ／ ') + '。条件を揃えて再確認しましょう。</p>'
-      : '') +
-    '</div>'
-  )
+      : '比較できる共通の測定値・設定がありません。'
+  const relative = a.speed || b.speed || a.angle || b.angle
+  const observed = relative || a.helm || b.helm || a.result.trim() || b.result.trim()
+  const lines = ['<p><b>' + summary + '</b></p>']
+  if (excluded.length) lines.push('<p>比較外　' + excluded.join('、') + '</p>')
+  if (missing.length) lines.push('<p>片方のみ　' + missing.map(label).join('、') + '</p>')
+  if (warnings.length) lines.push('<p class="caution">' + warnings.join(' ／ ') + '</p>')
+  if (relative) lines.push('<p>艇速・角度は各回の並走艇が基準。</p>')
+  if (changed.length > 1) {
+    lines.push('<p>連動して変わった箇所と、意図して変えた箇所を分けて確認しましょう。</p>')
+  } else if (observed && changed.length && (warnings.length || excluded.length || missing.length)) {
+    lines.push('<p class="caution">' + label(changed[0]) + 'だけの効果とは言えません。</p>')
+  }
+  return '<div class="observations">' + lines.join('') + '</div>'
 }
 function compare() {
   const a = boat.logs[+$('a').value],
@@ -748,14 +786,33 @@ function compare() {
     $('table').textContent = '別々の記録を選んでください。'
     return
   }
+  rememberPair(boat.id, { latest: boat.logs[0].id, a: a.id, b: b.id })
   const num = readings(boat.c)
-  let s = '<table><thead><tr><th>項目</th><th>前</th><th>後</th><th>差</th></tr></thead><tbody>'
-  for (const [, keys] of groups(boat.c)) {
+  const sailingKeys = [...sailingConditions, ...sailingResults]
+  const setupKeys = groups(boat.c)
+    .flatMap(([, keys]) => keys)
+    .filter((k) => !sailingKeys.includes(k))
+  const blocks = [
+    ['設定・実測', setupKeys],
+    ['帆走', sailingKeys],
+  ]
+  const number = (log) => boat.logs.length - boat.logs.indexOf(log)
+  let s = '<table>'
+  for (const [title, keys] of blocks) {
+    if (!keys.some((k) => a[k] || b[k])) continue
+    s +=
+      '<tbody><tr><th scope="rowgroup">' +
+      title +
+      '</th><th scope="col">前 #' +
+      number(a) +
+      '</th><th scope="col">後 #' +
+      number(b) +
+      '</th><th scope="col">差</th></tr>'
     for (const k of keys) {
       if (!a[k] && !b[k]) continue
       const label = num[k] ? num[k][0] + ' (' + num[k][1] + ')' : meta[k][0]
       s +=
-        '<tr><th>' +
+        '<tr><th scope="row">' +
         label +
         '</th><td>' +
         esc((k === 'focus' ? short[a[k]] : a[k]) || '—') +
@@ -765,11 +822,12 @@ function compare() {
         (num[k] ? delta(k, a, b) : '') +
         '</td></tr>'
     }
+    s += '</tbody>'
   }
   $('table').innerHTML =
     comparisonNotes(a, b, num) +
     s +
-    '</tbody></table><p class="fine">差は「後 − 前」。— は未記入または比較できない値、0 は実測のゼロまたは差なしです。目盛の比較には同一のゲージ・径・構成、前方は測定箇所も必要です。</p>'
+    '</table><p class="fine">差は「後 − 前」。— は未記入または比較できない値、0 は実測のゼロまたは差なしです。目盛の比較には同一のゲージ・径・構成、前方は測定箇所も必要です。</p>'
   const { m, ref, used } = overlay(boat.c, a, b)
   const changed = used.filter((k) => ref[k] !== m[k])
   if (!changed.length) {
@@ -889,6 +947,7 @@ $('upload').onchange = async (e) => {
     $('rescue').hidden = true
     labs.clear()
     memory.clear()
+    for (const b of boats) rememberPair(b.id, null)
     select(boat)
     toast('全艇の記録を復元しました。')
   } catch (err) {

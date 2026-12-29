@@ -122,3 +122,32 @@ test('比較できる設定なし、共通の0、条件違い、変更ありを�
   b.chock = '5'
   assert.deepEqual(rig.differences('420', a, b), { count: 1, changed: ['chock'], missing: ['star'] })
 })
+
+test('計器が不明なときと別ゲージのときは区別し、いずれも目盛差だけを除く', () => {
+  for (const c of ['420', '470']) {
+    const a = {
+      ...rig.blank(c),
+      rake: c === '420' ? '6090' : '6700',
+      port: '0',
+      star: '31',
+      fore: '23',
+      gauge: 'A',
+      wire: '2.5 mm 1×7',
+      foreWire: '3 mm 1×19',
+      front: 'ジブラフワイヤー',
+      jib: '揚げた',
+    }
+    for (const gauge of ['', '？', '不明', '未確認', 'B']) {
+      const b = { ...a, gauge, port: '32', star: '', fore: '27', rake: String(+a.rake + 15), wind: '0' }
+      for (const [left, right] of [[a, b], [b, a]]) {
+        assert.deepEqual(rig.differences(c, left, right), { count: 1, changed: ['rake'], missing: ['star'] })
+        for (const k of ['port', 'fore']) {
+          assert.equal(rig.incompatible(k, left, right), gauge === 'B' ? 'ゲージ違い' : 'ゲージ')
+          assert.equal(rig.delta(k, left, right), '条件違い')
+        }
+        assert.equal(rig.delta('star', left, right), '—')
+        assert.equal(rig.delta('rake', left, right), left === a ? '+15' : '−15')
+      }
+    }
+  }
+})

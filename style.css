@@ -568,8 +568,14 @@ td {
 th:first-child {
   width: 29%;
 }
-thead {
+tbody tr:first-child {
   background: #e8f1f4;
+}
+tbody + tbody tr:first-child {
+  background: #f5eee3;
+}
+tbody + tbody td:last-child {
+  color: var(--ink);
 }
 td:last-child {
   color: var(--teal);
@@ -976,6 +982,10 @@ input[aria-invalid='true'] {
 .observations .caution {
   color: #833409;
 }
+.observations b span {
+  display: inline-block;
+  max-width: 100%;
+}
 #logs p {
   white-space: pre-wrap;
 }
@@ -1014,6 +1024,9 @@ td:last-child {
   .pair select {
     font-size: 16px;
   }
+  .overlay {
+    min-height: 44px;
+  }
   .grid label:has(select),
   .grid label:has(input[type='date']) {
     grid-column: 1 / -1;
@@ -1021,6 +1034,7 @@ td:last-child {
   th,
   td {
     font-size: 13px;
+    padding-inline: 5px;
   }
   .scene-bottom {
     font-size: 12px;

@@ -52,8 +52,9 @@ export function incompatible(k, a, b) {
   if (!front && !['port', 'star'].includes(k)) return ''
   const wire = front ? 'foreWire' : 'wire'
   const issues = []
-  if (!a.gauge?.trim() || /不明|未確認|[?？]/.test(a.gauge) || a.gauge.trim() !== b.gauge?.trim())
-    issues.push('ゲージ')
+  const gauges = [a.gauge?.trim(), b.gauge?.trim()]
+  if (gauges.some((g) => !g || /不明|未確認|[?？]/.test(g))) issues.push('ゲージ')
+  else if (gauges[0] !== gauges[1]) issues.push('ゲージ違い')
   if (!wireKnown(a[wire]) || a[wire].trim() !== b[wire]?.trim()) issues.push('径・構成')
   if (front && (!a.front || a.front !== b.front)) issues.push('測定箇所')
   if (front && a.jib !== b.jib) issues.push('ジブの状態')
