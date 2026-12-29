@@ -1,0 +1,185 @@
+const entry = (label, min, max, step, value, unit = 'mm') => ({ label, min, max, step, value, unit })
+export function fields(c) {
+  const small = c === '420'
+  return {
+    rake: small ? entry('マストレーキ', 5900, 6200, 5, 6110) : entry('マストレーキ', 6530, 6830, 5, 6730),
+    side: entry('サイドテンション', -3, 3, 1, 0, ''),
+    stay: entry('フォアステイ', -3, 3, 1, 0, ''),
+    frontPull: entry('ジブハリヤード', -3, 3, 1, 0, ''),
+    bend: entry('プリベンド', 0, 120, 5, small ? 60 : 45),
+    deflect: entry('スプレッダーの後退量', 80, 240, 5, small ? 175 : 140),
+    spread: entry('スプレッダー長', 400, 560, 5, 480),
+    step: small ? entry('マストステップ', 2760, 2890, 5, 2825) : entry('マストステップ', 3020, 3180, 5, 3100),
+    ...(small
+      ? { chock: entry('くさびの厚さ', 0, 20, 5, 0) }
+      : { pull: entry('マストプラー', -100, 100, 5, 0, '') }),
+  }
+}
+export const controls = (c) => Object.keys(fields(c))
+export const base = (c) => Object.fromEntries(Object.entries(fields(c)).map(([k, f]) => [k, f.value]))
+export function change(c, m, k, v) {
+  const { min, max, step } = fields(c)[k]
+  return { ...m, [k]: Math.min(max, Math.max(min, Math.round(v / step) * step)) }
+}
+export function rigPoint(c, m, t) {
+  // Simplified geometry in mm. Stern at origin, x forward, z up.
+  const b = base(c),
+    x0 = b.step - (c === '420' ? 320 : 375)
+  const h2 = b.rake ** 2 - x0 ** 2 + b.step ** 2 - 2 * b.step * x0
+  const top = (m.rake ** 2 + m.step ** 2 - h2) / (2 * m.step)
+  const z = Math.sqrt(Math.max(0, h2 - (m.step - top) ** 2))
+  const bend = m.bend * Math.sin(Math.PI * t)
+  return { x: m.step + (top - m.step) * t + bend, y: 0, z: z * t }
+}
+export function parseReading(v) {
+  if (v == null || String(v).trim() === '') return null
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(v).trim()) || !Number.isFinite(+v))
+    throw Error('数値を確認してください')
+  return Number(v)
+}
+export const signed = (x) => (x === 0 ? '0' : (x > 0 ? '+' : '−') + Number(Math.abs(x).toFixed(3)))
+export function delta(k, a, b) {
+  if (parseReading(a[k]) === null || parseReading(b[k]) === null) return '—'
+  const conditions =
+    k === 'fore' ? ['gauge', 'foreWire', 'front'] : ['port', 'star'].includes(k) ? ['gauge', 'wire'] : []
+  if (conditions.some((n) => !a[n]?.trim() || a[n].trim() !== b[n]?.trim())) return '条件違い'
+  return signed(b[k] - a[k])
+}
+export function setup({ c, draft }) {
+  const m = base(c)
+  for (const [k, f] of Object.entries(fields(c))) {
+    if (['side', 'stay', 'frontPull', 'pull'].includes(k)) continue
+    const v = parseReading(draft[k])
+    if (v !== null && v >= f.min && v <= f.max) m[k] = v
+  }
+  return m
+}
+export const readings = (c) => ({
+  rake: ['レーキ', 'mm', 1, 10000],
+  bend: ['プリベンド', 'mm', -500, 500],
+  port: ['サイド・左舷', '目盛', 0, 999],
+  star: ['サイド・右舷', '目盛', 0, 999],
+  fore: ['前方の張力', '目盛', 0, 999],
+  spread: ['スプレッダー長', 'mm', 1, 1000],
+  deflect: ['後退量 D', 'mm', 0, 1000],
+  step: ['マストステップ', 'mm', 1, 6000],
+  ...(c === '420' ? { chock: ['くさびの総厚', 'mm', 0, 100] } : {}),
+  wind: ['風速', 'kt', 0, 150],
+  weight: ['合計体重', 'kg', 1, 500],
+})
+export const options = {
+  front: ['フォアステイ', 'ジブラフワイヤー'],
+  sea: ['フラット', '小波', '波あり', 'うねり'],
+  speed: ['速い', '同じ', '遅い'],
+  angle: ['高い', '同じ', '低い'],
+  helm: ['風上へ切れやすい', '中立', '風下へ切れやすい'],
+}
+export function today(date = new Date()) {
+  return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+export function blank(c) {
+  const keys = [
+    ...Object.keys(readings(c)),
+    ...Object.keys(options),
+    'mast',
+    'sail',
+    'gauge',
+    'wire',
+    'foreWire',
+    'pin',
+    'halyard',
+    'memo',
+    'next',
+    'result',
+    ...(c === '470' ? ['pull'] : []),
+  ]
+  return { ...Object.fromEntries(keys.map((k) => [k, ''])), date: today() }
+}
+export const newBoat = (c, name) => ({ id: crypto.randomUUID(), name, c, logs: [], draft: blank(c) })
+export const archive = (boats) => JSON.stringify({ version: 1, boats }, null, 2)
+export function check(c, v, final = false) {
+  const nums = readings(c)
+  for (const k of Object.keys(blank(c))) {
+    const val = v[k]
+    if (typeof val !== 'string' || val.length > 2000) throw Error('入力形式を確認してください')
+    if (nums[k]) {
+      const [label, , min, max] = nums[k]
+      const n = parseReading(val)
+      if (n !== null && (n < min || n > max))
+        throw Error(label + 'は ' + min + ' 〜 ' + max + ' の範囲で入力してください。')
+    }
+    if (val && options[k] && !options[k].includes(val)) throw Error('選択肢が不正です。')
+  }
+  if (
+    (final || v.date) &&
+    (!/^\d{4}-\d{2}-\d{2}$/.test(v.date) ||
+      !Number.isFinite(Date.parse(v.date)) ||
+      new Date(v.date).toISOString().slice(0, 10) !== v.date)
+  )
+    throw Error('日付を確認してください。')
+  if (
+    final &&
+    !Object.keys(nums).some((k) => k !== 'weight' && k !== 'wind' && v[k].trim()) &&
+    ![v.pin, v.halyard, v.pull, v.memo].some((x) => x?.trim())
+  )
+    throw Error('測った値か、変更した箇所を一つ記入してください。')
+}
+export function restore(s) {
+  const { version, boats } = JSON.parse(s)
+  const ids = new Set()
+  function id(x) {
+    if (typeof x !== 'string' || !/^[a-f0-9-]{36}$/.test(x) || ids.has(x)) throw Error('ID が無効です。')
+    ids.add(x)
+  }
+  if (version !== 1 || !Array.isArray(boats) || !boats.length)
+    throw Error('RIG NOTE のバックアップを選んでください。')
+  for (const b of boats) {
+    id(b.id)
+    if (
+      !['420', '470'].includes(b.c) ||
+      typeof b.name !== 'string' ||
+      !b.name.trim() ||
+      b.name.length > 45 ||
+      !Array.isArray(b.logs)
+    )
+      throw Error('艇情報が不正です。')
+    check(b.c, b.draft)
+    for (const v of b.logs) {
+      id(v.id)
+      check(b.c, v, true)
+    }
+  }
+  for (const c of ['420', '470']) if (!boats.some((b) => b.c === c)) throw Error('艇が不足しています。')
+  return boats
+}
+export function trim(c, m, wind) {
+  const params = new URLSearchParams({
+    mode: 'lab',
+    boat: c,
+    twa: 45,
+    tws: wind,
+    vang: 50,
+    cunningham: 20,
+    outhaul: 70,
+    ...(c === '420'
+      ? { chock: Math.round(m.chock * 5), jibHeight: 50 }
+      : { forePuller: Math.max(0, m.pull), aftPuller: Math.max(0, -m.pull), jibLeadForeAft: 50 }),
+  })
+  return 'https://itou-daiki.github.io/sailing-trim-trainer/?' + params
+}
+
+// Do not invent a before/after difference for a missing or off-scale reading.
+export function overlay(c, a, b) {
+  const ref = base(c),
+    m = base(c),
+    used = []
+  for (const [k, f] of Object.entries(fields(c))) {
+    if (['stay', 'frontPull', 'side', 'pull'].includes(k)) continue
+    const values = [a[k], b[k]].map(parseReading)
+    if (values.every((x) => x !== null && x >= f.min && x <= f.max)) {
+      ;[ref[k], m[k]] = values
+      used.push(k)
+    }
+  }
+  return { ref, m, used }
+}
