@@ -695,7 +695,7 @@ function historyPage() {
     '<select id="' +
     id +
     '">' +
-    logs.map((l, n) => option(n, labelOf(l, logs.length - n), i)).join('') +
+    logs.map((l, n) => option(n, l.date + '　#' + (logs.length - n), i)).join('') +
     '</select></label>'
   $('compare').innerHTML =
     '<div class="pair">' +

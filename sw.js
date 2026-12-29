@@ -1,7 +1,7 @@
 // Cache only this app's static files. Never cache visit URLs, records or other Pages apps.
 const root = self.registration.scope
 const prefix = 'rig-note:' + root + ':'
-const cacheName = prefix + '1'
+const cacheName = prefix + '2'
 const files = ['index.html', 'style.css', 'app.js', 'rig.js', 'diagram.js', 'notes.js', 'mark.svg']
 const assets = new Set(files.map((file) => new URL(file, root).href))
 
