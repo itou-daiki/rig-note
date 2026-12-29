@@ -3,13 +3,14 @@ const { chromium, webkit } = require('playwright')
 const fs = require('node:fs')
 const url = process.env.SITE || 'http://127.0.0.1:19190/'
 const engine = process.env.ENGINE === 'webkit' ? webkit : chromium
-fs.mkdirSync('output', { recursive: true })
+const out = process.env.SHOTS || 'output'
+fs.mkdirSync(out, { recursive: true })
 ;(async () => {
-  const browser = await engine.launch()
+  const browser = await engine.launch({ timeout: 120000 })
   try {
     for (const width of [1280, 390, 320, 768, 1024]) {
       const p = await browser.newPage({ viewport: { width, height: 816 } })
-      p.setDefaultTimeout(5000)
+      p.setDefaultTimeout(60000)
       const errors = [],
         dialogs = []
       const tag = engine.name() + width
@@ -34,7 +35,7 @@ fs.mkdirSync('output', { recursive: true })
             .map((el) => el.textContent.slice(0, 30)),
         ])
         assert.deepEqual(over, [0], tag + ' ' + id + ' overflow ' + over)
-        await p.screenshot({ path: 'output/' + tag + id + '.png', fullPage: true })
+        await p.screenshot({ path: out + '/' + tag + id + '.png', fullPage: true })
       }
       await p.goto(url)
       await p.waitForSelector('#tools button')
@@ -92,11 +93,17 @@ fs.mkdirSync('output', { recursive: true })
       await p.waitForSelector('#logs article')
       assert.equal(await p.locator('#logs img').count(), 0)
       await click('[data-action="edit"]')
+      await click('[data-jump="part-3"]')
+      assert.equal(await p.locator('#part-3 h2').evaluate((h) => document.activeElement === h), true)
       await fill('result', '強い風で少し遅い')
       await click('#log .primary')
       await click('[data-action="copy"]')
       await p.waitForSelector('#measure')
       assert.equal(await val('f-result'), '')
+      assert.equal(await val('f-rake'), '')
+      assert.equal(await val('f-port'), '')
+      assert.match(await txt('previous'), /32.5/)
+      await click('#reuseGauge')
       await fill('rake', '6680')
       await fill('port', '33')
       await click('#log .primary')

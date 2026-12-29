@@ -1,4 +1,10 @@
 import {
+  nextSession,
+  balance,
+  differences,
+  incompatible,
+  activeBoat,
+  parseReading,
   base,
   change,
   fields,
@@ -17,7 +23,7 @@ import {
   overlay,
 } from './rig.js'
 import { draw, detail } from './diagram.js'
-import { notes, guide } from './notes.js'
+import { instruction, guide } from './notes.js'
 
 const $ = (id) => document.getElementById(id)
 const all = (s) => [...document.querySelectorAll(s)]
@@ -28,10 +34,11 @@ const option = (value, name, active) =>
   '<option value="' + esc(value) + '"' + (active === value ? ' selected' : '') + '>' + esc(name) + '</option>'
 let timer
 function toast(s) {
+  $('toast').dataset.page = location.hash
   $('toast').textContent = s
   $('toast').hidden = false
   clearTimeout(timer)
-  timer = setTimeout(() => ($('toast').hidden = true), 3700)
+  timer = setTimeout(() => ($('toast').hidden = true), 5000)
 }
 function warn(s) {
   $('warning').hidden = !s
@@ -42,24 +49,28 @@ const samples = () => ['420', '470'].map((c) => newBoat(c, c + ' 1号艇'))
 let boats,
   selected,
   last,
-  locked = false
+  locked = false,
+  unreadable = false
 try {
   last = localStorage.getItem(key)
-  if (last) {
+  if (last !== null) {
     const data = JSON.parse(last)
     boats = restore(last)
     selected = data.selected
   }
 } catch {
   locked = true
+  unreadable = typeof last === 'string'
+  $('rescue').hidden = !unreadable
   warn(
-    '保存データを読み込めません。以前の内容を保護するため書き込みを止めました。新しい記録は「全艇を保存」で書き出してください。',
+    unreadable
+      ? '保存データを読み込めず、書き込みを止めました。「記録を比較」で元データを退避し、正常なバックアップを復元してください。新たな入力はタブ内だけに残ります。'
+      : '端末に保存できません。閉じる前に「記録を比較」の「全艇を保存」で書き出してください。',
   )
 }
 boats ??= samples()
-let boat = boats.find((b) => b.id === selected) || boats[0]
 const requested = new URLSearchParams(location.search).get('boat')
-if (['420', '470'].includes(requested)) boat = boats.find((b) => b.c === requested) || boat
+let boat = activeBoat(boats, selected, requested)
 const memory = new Map(),
   labs = new Map()
 let lab, page
@@ -83,6 +94,7 @@ function persist() {
 }
 const title = { lab: 'リグの調整', measure: '実測を記録', history: '記録を比較' }
 function route() {
+  if ($('toast').dataset.page !== location.hash) $('toast').hidden = true
   const name = location.hash.slice(1)
   if (
     page === 'measure' &&
@@ -104,7 +116,13 @@ function route() {
   window.scrollTo(0, 0)
 }
 function select(b) {
+  $('toast').hidden = true
   boat = b
+  const url = new URL(location.href)
+  if (url.searchParams.has('boat') && url.searchParams.get('boat') !== b.c) {
+    url.searchParams.set('boat', b.c)
+    history.replaceState(null, '', url)
+  }
   memory.set(b.c, b.id)
   if (!labs.has(b.id))
     labs.set(b.id, {
@@ -194,11 +212,6 @@ function renderTools() {
     .map((k) => '<button data-tool="' + k + '">' + short[k] + '</button>')
     .join('')
   $('wind').innerHTML = Array.from({ length: 15 }, (_, i) => option(i + 4, i + 4 + ' kt', lab.wind)).join('')
-  $('scene-caption').textContent = boat.c + ' 級'
-  $('handoff').textContent =
-    (boat.c === '420'
-      ? 'くさびの厚さを 0〜20 mm から練習用の 0〜100 に置き換えます。'
-      : '前後のプラーを練習用の操作量で引き継ぎます。') + '上り45°で開始します。レーキや実測値は送りません。'
   choose(lab.k)
 }
 $('tools').onclick = (e) => {
@@ -214,10 +227,10 @@ function choose(k) {
     step: (lab.m[k] - f.min) % f.step === 0 ? f.step : 'any',
   })
   $('param').textContent = f.label
-  $('how').textContent = notes[k][3]
-  $('recheck').textContent = notes[k][4]
-  $('low').textContent = notes[k][5]
-  $('high').textContent = notes[k][6]
+  const note = instruction(boat.c, k)
+  $('how').textContent = note[3]
+  $('low').textContent = note[5]
+  $('high').textContent = note[6]
   $('method').open = false
   update()
 }
@@ -226,6 +239,7 @@ function update() {
   const f = fields(boat.c),
     diff = m[k] - ref[k]
   $('basis').textContent = '基準　' + basis
+  $('scene-caption').textContent = boat.c + (basis.includes('実測') ? ' 級・実測を含む模式図' : ' 級・模式図')
   $('slider').step = (m[k] - f[k].min) % f[k].step === 0 ? f[k].step : 'any'
   $('slider').value = m[k]
   attr($('slider'), 'valuetext', fmt(k, m[k]))
@@ -238,9 +252,13 @@ function update() {
       : '基準比 ' + signed(diff) + (k === 'pull' ? ' pt' : relative(k) ? ' 段階' : ' mm')
   $('detail').innerHTML = detail(k, m, ref)
   $('effect-title').textContent = diff === 0 ? 'どこを見ればいい？' : 'どう変わる？'
+  const note = instruction(boat.c, k)
   $('effect').textContent =
-    notes[k][k === 'pull' ? (m[k] < 0 ? 1 : m[k] > 0 ? 2 : 0) : diff === 0 ? 0 : diff < 0 ? 1 : 2]
+    note[k === 'pull' ? (m[k] < 0 ? 1 : m[k] > 0 ? 2 : 0) : diff === 0 ? 0 : diff < 0 ? 1 : 2]
   const changed = Object.keys(m).filter((n) => m[n] !== ref[n])
+  $('plan').textContent = short[k] + 'を今回のテーマにする →'
+  $('recheck').textContent =
+    (changed.length > 1 ? '図では複数箇所を変更中です。実艇では一つずつ試します。' : '') + note[4]
   for (const el of all('[data-tool]')) el.classList.toggle('changed', changed.includes(el.dataset.tool))
   $('changes').innerHTML = changed.length
     ? changed
@@ -248,7 +266,17 @@ function update() {
         .join('')
     : ''
   $('undo').disabled = $('freeze').disabled = !changed.length
-  $('trim').href = trim(boat.c, m, lab.wind)
+  // An imported wedge is a measurement, even when it happens to be on the slider grid.
+  const privateWedge = boat.c === '420' && lab.measuredChocks?.includes(m.chock)
+  const practice = privateWedge ? { ...m, chock: 0 } : m
+  $('trim').href = trim(boat.c, practice, lab.wind)
+  $('handoff').textContent =
+    (boat.c === '470'
+      ? '前後プラーの練習量を引き継ぎます。'
+      : privateWedge
+        ? '実測から読み込んだくさびは渡さず、練習用の 0 で開きます。'
+        : 'くさび 0〜20 mm を練習用の 0〜100 に換算します。') +
+    '上り45°で開始します。レーキ・艇名・実測記録は送りません。'
   renderBoat()
 }
 function alter(value) {
@@ -266,6 +294,7 @@ $('wind').onchange = (e) => {
   update()
 }
 $('reset').onclick = () => {
+  lab.measuredChocks = []
   lab.ref = base(boat.c)
   lab.m = base(boat.c)
   lab.basis = 'メーカー例をもとにした練習用の基準'
@@ -321,7 +350,24 @@ svg.onkeydown = (e) => {
   renderBoat()
 }
 
+$('plan').onclick = () => {
+  if (
+    boat.draft.focus &&
+    boat.draft.focus !== lab.k &&
+    !confirm('下書きのテーマを変更しますか？ 実測値は変わりません。')
+  )
+    return
+  boat.draft.focus = lab.k
+  persist()
+  location.hash = 'measure'
+}
+
 const meta = {
+  focus: ['一つ変える箇所'],
+  hypothesis: ['どう変わると予想する？', '例　レーキを短くすると、同じ上り角度でヒールを抑えられるか'],
+  partner: ['並走艇・コース', '例　B艇・上り右タック'],
+  method: ['計測条件', '基準点・ゲージの高さ・くさびやプラーの状態'],
+  jib: ['計測時のジブ'],
   mast: ['マスト', '型式・番号'],
   sail: ['セール', 'メインとジブの型式'],
   date: ['日付'],
@@ -340,14 +386,18 @@ const meta = {
   result: ['走って分かったこと', '比較した艇や、風・波が変わった場面も記録'],
   next: ['次に一つ試すなら', '同じ条件で確かめたいこと'],
 }
-const long = ['memo', 'next', 'result']
+const long = ['hypothesis', 'memo', 'next', 'result', 'method']
+const wide = [...long, 'partner', 'pin', 'halyard', 'pull']
 function groups(c) {
   return [
-    ['出艇前の条件', ['date', 'wind', 'sea', 'weight', 'mast', 'sail']],
+    [
+      '出艇前の作戦',
+      ['date', 'focus', 'wind', 'partner', 'hypothesis', 'sea', 'weight', 'mast', 'sail', 'method'],
+    ],
     ['マストまわり', ['rake', 'bend', 'step', 'spread', 'deflect', c === '420' ? 'chock' : 'pull']],
     [
       '張力と取り付け位置',
-      ['gauge', 'wire', 'pin', 'port', 'star', 'halyard', 'front', 'foreWire', 'fore', 'memo'],
+      ['gauge', 'wire', 'pin', 'port', 'star', 'halyard', 'jib', 'front', 'foreWire', 'fore', 'memo'],
     ],
     ['帆走後の振り返り', ['speed', 'angle', 'helm', 'result', 'next']],
   ]
@@ -371,7 +421,17 @@ function field(k, v) {
       '" placeholder="未測定"><b>' +
       hint +
       '</b>'
-  else if (options[k])
+  else if (k === 'focus' || k === 'jib') {
+    const choices = k === 'focus' ? Object.keys(fields(boat.c)) : ['揚げた', '降ろした']
+    control =
+      '<select ' +
+      at +
+      '><option value="">' +
+      (k === 'focus' ? '基準・未選択' : '未記入') +
+      '</option>' +
+      choices.map((n) => option(n, short[n] || n, v[k])).join('') +
+      '</select>'
+  } else if (options[k])
     control =
       '<select ' +
       at +
@@ -391,48 +451,139 @@ function field(k, v) {
       (k === 'date' ? 'type="date" required' : 'maxlength="120" placeholder="' + hint + '"') +
       '>'
   return (
-    '<label class="' + (long.includes(k) ? 'wide' : '') + '">' + label + '<span>' + control + '</span></label>'
+    '<label class="' +
+    (wide.includes(k) ? 'wide' : '') +
+    '">' +
+    label +
+    '<span>' +
+    control +
+    '</span></label>'
   )
 }
 function editing() {
   const v = boat.draft
   return Object.hasOwn(v, 'id') && boat.logs.some((l) => l.id === v.id)
 }
+function showReference(v) {
+  const box = $('previous')
+  const prev = boat.logs.find((l) => l.id === v.source)
+  box.hidden = !prev
+  if (!prev) return
+  const num = readings(boat.c)
+  const items = groups(boat.c)
+    .flatMap(([, keys]) => keys)
+    .filter((k) => prev[k] && !['date', 'hypothesis', 'result', 'next', 'focus'].includes(k))
+    .map(
+      (k) =>
+        '<span>' +
+        (num[k] || meta[k])[0] +
+        '　<b>' +
+        esc(prev[k]) +
+        (num[k] ? ' ' + num[k][1] : '') +
+        '</b></span>',
+    )
+  box.innerHTML =
+    '<h2>前回の記録　' +
+    esc(labelOf(prev, boat.logs.length - boat.logs.indexOf(prev))) +
+    '</h2>' +
+    (prev.next ? '<p><b>次に試すこと</b>　' + esc(prev.next) + '</p>' : '') +
+    (prev.result ? '<p>結果　' + esc(prev.result) + '</p>' : '') +
+    '<div class="reference">' +
+    items.join('') +
+    '</div><p class="fine">参照用です。マストとセールは今回も同じか確かめ、測り直した値だけを下に入れます。</p>'
+  const keys = ['gauge', 'wire', 'foreWire', 'front'].filter((k) => prev[k])
+  if (!keys.length) return
+  const reuse = document.createElement('button')
+  reuse.id = 'reuseGauge'
+  reuse.textContent = '同じゲージ・ワイヤー・測定箇所を使う'
+  reuse.onclick = () => {
+    if (
+      keys.some((k) => v[k] && v[k] !== prev[k]) &&
+      !confirm('今回のゲージ・ワイヤー・測定箇所を前回と同じにしますか？')
+    )
+      return
+    for (const k of keys) {
+      v[k] = prev[k]
+      $('f-' + k).value = v[k]
+    }
+    persist()
+    feedback()
+    reuse.textContent = '測定条件を転記しました。目盛は再測定'
+  }
+  box.append(reuse)
+}
+function feedback() {
+  const v = boat.draft
+  const focus = v.focus
+  $('checkpoints').hidden = !focus
+  $('checkpoints').textContent = focus ? short[focus] + 'を変えたら　' + instruction(boat.c, focus)[4] : ''
+  if ($('log').querySelector('[aria-invalid=true]')) return
+  const problems = []
+  if (v.port || v.star) {
+    if (!v.port || !v.star) problems.push((!v.port ? '左舷' : '右舷') + 'は未測定')
+    if (incompatible('port', v, v)) problems.push('サイドの' + incompatible('port', v, v) + 'を確認')
+    const diff = balance(v)
+    if (!['条件違い', '—'].includes(diff))
+      problems.push('右舷 − 左舷　' + diff + ' 目盛。左右を同じ高さで測り、マストの傾きも確認')
+  }
+  if (v.fore && incompatible('fore', v, v)) problems.push('前方の' + incompatible('fore', v, v) + 'を確認')
+  $('balance').textContent = problems.join('。')
+  $('balance').hidden = !problems.length
+}
 function measure() {
   $('invalid').hidden = true
   const v = boat.draft
+  showReference(v)
+  $('saveTop').textContent = editing() ? '記録を更新' : '記録を保存'
   $('editStatus').textContent =
     (editing()
       ? '保存した記録を編集中。保存するとこの記録を更新します。'
-      : '新しい記録です。測っていない項目は空欄のままにします。') + ' 下書きはこの端末に保存します。'
+      : '新しい記録です。測っていない項目は空欄のままにします。') +
+    (locked ? '' : ' 下書きは自動保存します。')
   $('log').innerHTML =
     groups(boat.c)
       .map(([name, keys], i) => {
         let note = ''
+        if (i === 0) note = '<p id="checkpoints" class="field-note"></p>'
+        if (i === 3)
+          note =
+            '<p>同じ相手と上りを並走し、位置を入れ替えてもう一度。角度を揃えたときの艇速と、艇速を揃えたときの角度を比べます。</p>'
         if (i === 1)
           note =
             '<details><summary>測り方を見る</summary>' +
             ['rake', 'bend', 'step', 'spread', 'deflect', boat.c === '420' ? 'chock' : 'pull']
-              .map((k) => '<p><b>' + short[k] + '</b>　' + notes[k][3] + '</p>')
+              .map((k) => '<p><b>' + short[k] + '</b>　' + instruction(boat.c, k)[3] + '</p>')
               .join('') +
             '</details>'
         if (i === 2)
           note =
-            '<p class="fine">同じゲージで測った目盛を記録します。機種や径・構成が違うときは差を表示しません。前方のワイヤーは測定箇所も選びます。</p>'
+            '<p class="fine">左右は同じゲージ・同じ高さで測ります。径と構成は「2.5 mm 1×7」のように記入。前方は測ったワイヤーを選び、ハリヤードの印と区別します。</p>'
         return (
-          '<section class="panel"><h2>' +
+          '<section class="panel" id="part-' +
+          i +
+          '"><h2 tabindex="-1">' +
           name +
           '</h2>' +
           note +
           '<div class="grid">' +
           keys.map((k) => field(k, v)).join('') +
-          '</div></section>'
+          '</div>' +
+          (i === 2 ? '<p class="field-note" id="balance" role="status"></p>' : '') +
+          '</section>'
         )
       })
       .join('') +
     '<div class="actions save"><button type="submit" class="primary">' +
     (editing() ? '記録を更新' : '記録を保存') +
     '</button></div>'
+  feedback()
+}
+for (const jump of all('[data-jump]')) {
+  jump.onclick = () => {
+    const heading = $(jump.dataset.jump).querySelector('h2')
+    heading.focus({ preventScroll: true })
+    heading.scrollIntoView({ block: 'start' })
+  }
 }
 function replaceDraft() {
   const v = boat.draft
@@ -450,7 +601,25 @@ $('clear').onclick = () => {
 }
 $('log').oninput = (e) => {
   const el = e.target
+  if (el.type === 'date') {
+    el.setCustomValidity(
+      el.value && !/^\d{4}-\d{2}-\d{2}$/.test(el.value) ? '年は4桁で入力してください。' : '',
+    )
+  }
+  if (el.type === 'number') {
+    el.setCustomValidity('')
+    try {
+      parseReading(el.value)
+      if (el.value.length > 2000) throw Error()
+    } catch {
+      el.setCustomValidity('指数表記を使わず、数字と小数点で入力してください。')
+    }
+  }
   if (!el.validity.valid) {
+    if (['port', 'star', 'fore'].includes(el.name)) {
+      $('balance').textContent = '目盛を見直してください。赤枠の値は保存されません。'
+      $('balance').hidden = false
+    }
     el.setAttribute('aria-invalid', 'true')
     $('invalid').hidden = false
     return
@@ -459,12 +628,13 @@ $('log').oninput = (e) => {
   $('invalid').hidden = !$('log').querySelector('[aria-invalid=true]')
   if (el.name) {
     boat.draft[el.name] = el.value
+    feedback()
     persist()
   }
 }
 $('log').onsubmit = (e) => {
   e.preventDefault()
-  const v = Object.fromEntries(new FormData(e.target))
+  const v = { ...Object.fromEntries(new FormData(e.target)), source: boat.draft.source }
   try {
     check(boat.c, v, true)
   } catch (err) {
@@ -487,6 +657,7 @@ const labelOf = (v, i) =>
   v.date + '　#' + i + (v.wind ? '　' + v.wind + ' kt' : '') + (v.rake ? '　' + v.rake + ' mm' : '')
 function historyPage() {
   const logs = boat.logs
+  $('jumpLogs').hidden = logs.length < 2
   $('count').textContent = 'この艇の記録　' + logs.length + ' 件'
   $('logs').innerHTML =
     logs
@@ -497,25 +668,27 @@ function historyPage() {
           '"><h3>' +
           esc(labelOf(l, logs.length - i)) +
           '</h3><p>' +
-          esc(l.memo || l.sail) +
+          esc([short[l.focus], l.memo || l.hypothesis || l.sail].filter(Boolean).join('　')) +
           '</p><p>' +
           esc(l.result) +
+          (l.next ? '</p><p><b>次回</b>　' + esc(l.next) : '') +
           '</p><div class="actions">' +
           button('追記・編集', 'edit') +
-          button('複製', 'copy') +
+          button('次回に使う', 'copy') +
           button('図で試す', 'test') +
           button('削除', 'delete') +
           '</div></article>',
       )
-      .join('') || '<p>まず艇を選び、出艇前の設定を一つ記録します。帰着後は「追記・編集」で結果を残せます。</p>'
+      .join('') ||
+    '<p>まず艇を選び、出艇前の設定を一つ記録します。帰着後は「追記・編集」で結果を残せます。</p>'
   if (logs.length < 2) {
     $('compare').innerHTML =
       '<p>同じ艇で2件記録すると、レーキや左右の目盛の差と、走りの変化を並べて確認できます。</p>'
     if (logs.length === 1)
-      $('compare').innerHTML +=
-        '<p>「複製」を押すと、前回の艤装を引き継いで新しい記録を作れます。測り直した値を入力してください。</p>'
+      $('compare').innerHTML += '<p>「次回に使う」で前回の設定を見ながら、今回の実測を記録できます。</p>'
     return
   }
+  const before = logs.findIndex((l) => l.id === logs[0].source)
   const list = (id, label, i) =>
     '<label>' +
     label +
@@ -525,9 +698,48 @@ function historyPage() {
     logs.map((l, n) => option(n, labelOf(l, logs.length - n), i)).join('') +
     '</select></label>'
   $('compare').innerHTML =
-    '<div class="pair">' + list('a', '調整前', 1) + list('b', '調整後', 0) + '</div><div id="table"></div>'
+    '<div class="pair">' +
+    list('a', '調整前', before > 0 ? before : 1) +
+    list('b', '調整後', 0) +
+    '</div><div id="table"></div>'
   $('a').onchange = $('b').onchange = compare
   compare()
+}
+function comparisonNotes(a, b, num) {
+  const warnings = []
+  for (const k of ['wind', 'sea', 'partner', 'weight', 'mast', 'sail', 'method']) {
+    const label = (num[k] || meta[k])[0]
+    if (!a[k].trim() || !b[k].trim()) {
+      if (['wind', 'sea', 'partner'].includes(k) || a[k] || b[k]) warnings.push(label + 'が未記入')
+    } else if (num[k] ? +a[k] !== +b[k] : a[k].trim() !== b[k].trim()) warnings.push(label + 'が違います')
+  }
+  for (const k of ['port', 'star', 'fore']) {
+    if (!a[k] || !b[k]) continue
+    const reason = incompatible(k, a, b)
+    if (reason) warnings.push(num[k][0] + 'は' + reason + 'を確認')
+  }
+  const { count, changed, missing } = differences(boat.c, a, b)
+  const labels = (keys) => keys.map((k) => (num[k] || meta[k])[0]).join('、')
+  const summary = changed.length
+    ? '差が出た項目　' + labels(changed)
+    : count
+      ? '比較できた' + count + '項目に差はありません。'
+      : '条件が揃った共通の測定値・設定がありません。'
+  const follow =
+    changed.length > 1
+      ? '他の箇所も連動して変わった可能性があります。意図して変えた箇所を確認しましょう。'
+      : ''
+  return (
+    '<div class="observations"><p><b>' +
+    summary +
+    '</b></p>' +
+    (follow ? '<p>' + follow + '</p>' : '') +
+    (missing.length ? '<p>片方だけ記入　' + labels(missing) + '</p>' : '') +
+    (warnings.length
+      ? '<p class="caution">' + warnings.join(' ／ ') + '。条件を揃えて再確認しましょう。</p>'
+      : '') +
+    '</div>'
+  )
 }
 function compare() {
   const a = boat.logs[+$('a').value],
@@ -546,24 +758,34 @@ function compare() {
         '<tr><th>' +
         label +
         '</th><td>' +
-        esc(a[k] || '—') +
+        esc((k === 'focus' ? short[a[k]] : a[k]) || '—') +
         '</td><td>' +
-        esc(b[k] || '—') +
+        esc((k === 'focus' ? short[b[k]] : b[k]) || '—') +
         '</td><td>' +
         (num[k] ? delta(k, a, b) : '') +
         '</td></tr>'
     }
   }
   $('table').innerHTML =
+    comparisonNotes(a, b, num) +
     s +
-    '</tbody></table><p class="fine">差は「後 − 前」。目盛はゲージ、ワイヤー、測定箇所が未記入または異なるとき「条件違い」と表示します。風や波、乗員の違いにも注意しましょう。</p>'
+    '</tbody></table><p class="fine">差は「後 − 前」。— は未記入または比較できない値、0 は実測のゼロまたは差なしです。目盛の比較には同一のゲージ・径・構成、前方は測定箇所も必要です。</p>'
   const { m, ref, used } = overlay(boat.c, a, b)
   const changed = used.filter((k) => ref[k] !== m[k])
-  if (!changed.length) return
+  if (!changed.length) {
+    $('table')
+      .querySelector('.observations')
+      .insertAdjacentHTML(
+        'beforeend',
+        '<p>図の範囲内で、両方に記入した寸法に差があるときだけ重ねて表示できます。</p>',
+      )
+    return
+  }
   const preview = document.createElement('button')
   preview.textContent = '2回の実測を図に重ねる'
   preview.className = 'primary overlay'
   preview.onclick = () => {
+    lab.measuredChocks = used.includes('chock') ? [ref.chock, m.chock] : []
     lab.ref = ref
     lab.m = m
     lab.k = changed[0]
@@ -578,9 +800,9 @@ function compare() {
     lab.angle = 0
     lab.sails = false
     location.hash = 'lab'
-    toast('共通の実測を反映　' + used.map((k) => short[k]).join('、'))
+    toast('共通の実測　' + used.map((k) => short[k]).join('、') + '。その他は練習用です。')
   }
-  $('table').prepend(preview)
+  $('table').querySelector('table').before(preview)
 }
 $('logs').onclick = (e) => {
   const action = e.target.dataset.action
@@ -590,6 +812,8 @@ $('logs').onclick = (e) => {
   if (action === 'delete') {
     if (!confirm(v.date + ' の記録を削除しますか？ この操作は取り消せません。')) return
     boat.logs = boat.logs.filter((l) => l !== v)
+    for (const item of [...boat.logs, boat.draft]) if (item.source === id) item.source = ''
+    if (boat.draft.id === id) delete boat.draft.id
     persist()
     historyPage()
     return
@@ -599,56 +823,70 @@ $('logs').onclick = (e) => {
     const used = Object.keys(m).filter((k) => !relative(k) && k !== 'pull' && v[k] !== '' && m[k] === +v[k])
     if (!used.length)
       return alert('図に反映できる範囲の寸法がありません。実測の目盛は相対表示には変換しません。')
+    lab.measuredChocks = used.includes('chock') ? [m.chock] : []
     lab.ref = { ...m }
     lab.m = m
     lab.k = used[0]
     lab.basis = v.date + ' の実測（' + used.map((k) => short[k]).join('、') + '）。それ以外は練習用の値'
     location.hash = 'lab'
-    toast('反映した項目　' + used.map((k) => short[k]).join('、'))
+    toast('実測　' + used.map((k) => short[k]).join('、') + '。その他は練習用です。')
     return
   }
   if (!replaceDraft()) return
-  boat.draft = { ...v }
-  if (action === 'copy') {
-    delete boat.draft.id
-    boat.draft.date = today()
-    for (const k of ['wind', 'sea', 'memo', 'speed', 'angle', 'helm', 'result', 'next']) boat.draft[k] = ''
-  }
+  boat.draft = action === 'copy' ? nextSession(boat.c, v) : { ...v }
   persist()
   location.hash = 'measure'
 }
-$('export').onclick = () => {
+function download(data, filename) {
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([archive(boats)], { type: 'application/json' }))
-  link.download = 'RIG-NOTE-' + today() + '.json'
+  link.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
+  link.download = filename + today() + '.json'
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
 }
+$('export').onclick = () => download(archive(boats, boat.id), 'RIG-NOTE-')
+$('rescue').onclick = () => download(last, 'RIG-NOTE-raw-')
 $('import').onclick = () => $('upload').click()
 $('upload').onchange = async (e) => {
   const file = e.target.files[0]
   if (!file) return
   e.target.value = ''
   try {
-    const list = restore(await file.text())
+    const raw = await file.text()
+    const list = restore(raw)
+    const saved = JSON.parse(raw).selected
+    const active = activeBoat(list, saved || boat.id, saved ? undefined : boat.c)
+    if (locked && !unreadable)
+      throw Error('このタブは書き込みを停止しています。開き直してから復元してください。')
+    const total = list.reduce((count, b) => count + b.logs.length, 0)
+
     if (
       !confirm(
         '全艇の記録と下書きをバックアップの ' +
           list.length +
-          ' 艇に置き換えます。今のデータは残りません。復元しますか？',
+          ' 艇・' +
+          total +
+          ' 件に置き換えます。復元後は「' +
+          active.name +
+          '」を開きます。' +
+          (unreadable ? '読み込めなかった元データも消えます。退避しましたか？ ' : '') +
+          '今のデータは残りません。復元しますか？',
       )
     )
       return
-    if (locked) throw Error('このタブは書き込みを停止しています。開き直してから復元してください。')
+    if (unreadable) locked = false
     const previous = boats,
       old = boat
     boats = list
-    boat = boats.find((b) => b.c === old.c)
+    boat = active
     if (!persist()) {
       boats = previous
       boat = old
+      if (unreadable) locked = true
       return
     }
+    unreadable = false
+    $('rescue').hidden = true
     labs.clear()
     memory.clear()
     select(boat)
@@ -658,3 +896,29 @@ $('upload').onchange = async (e) => {
   }
 }
 select(boat)
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker
+    .register('./sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => {
+      if (!navigator.serviceWorker.controller) {
+        return new Promise((resolve) =>
+          navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }),
+        )
+      }
+    })
+    .then(() => {
+      const status = () => {
+        $('connection').textContent = navigator.onLine
+          ? 'オフライン利用の準備完了'
+          : 'オフライン・保存先はこのブラウザ'
+      }
+      status()
+      window.addEventListener('online', status)
+      window.addEventListener('offline', status)
+    })
+    .catch(() => {
+      $('connection').textContent = '再読込には通信が必要です'
+    })
+}

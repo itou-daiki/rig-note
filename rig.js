@@ -37,13 +37,35 @@ export function parseReading(v) {
     throw Error('数値を確認してください')
   return Number(v)
 }
-export const signed = (x) => (x === 0 ? '0' : (x > 0 ? '+' : '−') + Number(Math.abs(x).toFixed(3)))
+export const signed = (x) =>
+  x === 0 ? '0' : (x > 0 ? '+' : '−') + (Math.abs(x) < 0.0005 ? '0.001未満' : Number(Math.abs(x).toFixed(3)))
+
+function wireKnown(raw) {
+  const wire = (raw || '').normalize('NFKC')
+  const construction = /[1-9]\d*\s*[xX×*]\s*[1-9]\d*/
+  return (
+    construction.test(wire) && /[1-9]/.test(wire.replace(construction, '')) && !/不明|未確認|\?/.test(wire)
+  )
+}
+export function incompatible(k, a, b) {
+  const front = k === 'fore'
+  if (!front && !['port', 'star'].includes(k)) return ''
+  const wire = front ? 'foreWire' : 'wire'
+  const issues = []
+  if (!a.gauge?.trim() || /不明|未確認|[?？]/.test(a.gauge) || a.gauge.trim() !== b.gauge?.trim())
+    issues.push('ゲージ')
+  if (!wireKnown(a[wire]) || a[wire].trim() !== b[wire]?.trim()) issues.push('径・構成')
+  if (front && (!a.front || a.front !== b.front)) issues.push('測定箇所')
+  if (front && a.jib !== b.jib) issues.push('ジブの状態')
+  return issues.join('・')
+}
 export function delta(k, a, b) {
   if (parseReading(a[k]) === null || parseReading(b[k]) === null) return '—'
-  const conditions =
-    k === 'fore' ? ['gauge', 'foreWire', 'front'] : ['port', 'star'].includes(k) ? ['gauge', 'wire'] : []
-  if (conditions.some((n) => !a[n]?.trim() || a[n].trim() !== b[n]?.trim())) return '条件違い'
+  if (incompatible(k, a, b)) return '条件違い'
   return signed(b[k] - a[k])
+}
+export function balance(v) {
+  return delta('port', v, { ...v, port: v.star })
 }
 export function setup({ c, draft }) {
   const m = base(c)
@@ -77,6 +99,11 @@ export const options = {
 export function today(date = new Date()) {
   return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
+// Optional additions to v1. Migrate old cards without inventing observations.
+const sessionFields = { source: '', focus: '', hypothesis: '', partner: '', method: '', jib: '' }
+export function nextSession(c, prev) {
+  return { ...blank(c), source: prev.id, mast: prev.mast, sail: prev.sail }
+}
 export function blank(c) {
   const keys = [
     ...Object.keys(readings(c)),
@@ -93,10 +120,14 @@ export function blank(c) {
     'result',
     ...(c === '470' ? ['pull'] : []),
   ]
-  return { ...Object.fromEntries(keys.map((k) => [k, ''])), date: today() }
+  return { ...Object.fromEntries(keys.map((k) => [k, ''])), ...sessionFields, date: today() }
 }
 export const newBoat = (c, name) => ({ id: crypto.randomUUID(), name, c, logs: [], draft: blank(c) })
-export const archive = (boats) => JSON.stringify({ version: 1, boats }, null, 2)
+export const archive = (boats, selected) => JSON.stringify({ version: 1, boats, selected }, null, 2)
+export function activeBoat(boats, selected, requested) {
+  const saved = boats.find((b) => b.id === selected)
+  return (saved?.c === requested && saved) || boats.find((b) => b.c === requested) || saved || boats[0]
+}
 export function check(c, v, final = false) {
   const nums = readings(c)
   for (const k of Object.keys(blank(c))) {
@@ -110,6 +141,8 @@ export function check(c, v, final = false) {
     }
     if (val && options[k] && !options[k].includes(val)) throw Error('選択肢が不正です。')
   }
+  if (v.focus && !controls(c).includes(v.focus)) throw Error('調整箇所を確認してください。')
+  if (v.jib && !['揚げた', '降ろした'].includes(v.jib)) throw Error('ジブの状態を確認してください。')
   if (
     (final || v.date) &&
     (!/^\d{4}-\d{2}-\d{2}$/.test(v.date) ||
@@ -127,6 +160,7 @@ export function check(c, v, final = false) {
 export function restore(s) {
   const { version, boats } = JSON.parse(s)
   const ids = new Set()
+  const names = new Set()
   function id(x) {
     if (typeof x !== 'string' || !/^[a-f0-9-]{36}$/.test(x) || ids.has(x)) throw Error('ID が無効です。')
     ids.add(x)
@@ -143,6 +177,23 @@ export function restore(s) {
       !Array.isArray(b.logs)
     )
       throw Error('艇情報が不正です。')
+    const label = b.c + b.name.trim()
+    if (names.has(label)) throw Error('同じ級に同名の艇があります。')
+    names.add(label)
+    for (const v of [b.draft, ...b.logs]) {
+      for (const k of Object.keys(sessionFields)) if (!Object.hasOwn(v, k)) v[k] = ''
+      if (v.source && (v.id === v.source || !b.logs.some((l) => l.id === v.source)))
+        throw Error('同じ艇の参照元が見つかりません。')
+    }
+    // Older number inputs accepted scientific notation in drafts but check() didn't.
+    for (const k of Object.keys(readings(b.c))) {
+      const raw = b.draft[k]
+      if (typeof raw === 'string' && /^-?(?:\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(raw)) {
+        const value = Number(raw)
+        if (!value && /[1-9]/.test(raw.split(/e/i)[0])) throw Error('数値を確認してください。')
+        b.draft[k] = String(value)
+      }
+    }
     check(b.c, b.draft)
     for (const v of b.logs) {
       id(v.id)
@@ -182,4 +233,27 @@ export function overlay(c, a, b) {
     }
   }
   return { ref, m, used }
+}
+
+// Compare the rig separately from the crew, weather and sailing observations.
+export function differences(c, a, b) {
+  const num = readings(c)
+  const keys = Object.keys(num).filter((k) => !['wind', 'weight'].includes(k))
+  keys.push('pin', 'halyard')
+  if (c === '470') keys.push('pull')
+  const changed = [],
+    missing = []
+  let count = 0
+  for (const k of keys) {
+    const left = a[k].trim(),
+      right = b[k].trim()
+    if (!left || !right) {
+      if (left || right) missing.push(k)
+      continue
+    }
+    if (incompatible(k, a, b)) continue
+    count++
+    if (num[k] ? +left !== +right : left !== right) changed.push(k)
+  }
+  return { count, changed, missing }
 }

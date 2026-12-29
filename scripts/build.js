@@ -1,5 +1,15 @@
 import { copyFile, mkdir, readFile } from 'node:fs/promises'
-const files = ['index.html', 'app.js', 'rig.js', 'diagram.js', 'notes.js', 'style.css', 'mark.svg', '.nojekyll']
+const files = [
+  'index.html',
+  'app.js',
+  'sw.js',
+  'rig.js',
+  'diagram.js',
+  'notes.js',
+  'style.css',
+  'mark.svg',
+  '.nojekyll',
+]
 await mkdir('dist', { recursive: true })
 for (const file of files) {
   const src = await readFile(file, 'utf8')

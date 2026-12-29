@@ -34,6 +34,7 @@
           ><button id="manage">艇の管理</button>
         </div>
       </div>
+      <div id="toast" role="status" hidden></div>
       <p id="warning" class="error" role="alert" hidden></p>
       <section id="lab" aria-label="調整を試す">
         <div class="deck">
@@ -54,7 +55,9 @@
               aria-valuemin="-180"
               aria-valuemax="180"
             ></svg>
-            <div class="scene-bottom"><span>↔ ドラッグで回転</span><span id="scene-caption">420 級</span></div>
+            <div class="scene-bottom">
+              <span>↔ ドラッグで回転</span><span id="scene-caption">420 級</span>
+            </div>
           </section>
           <section class="panel tuning">
             <div class="split">
@@ -91,6 +94,7 @@
             <div class="tip">
               <h3>次に確かめること</h3>
               <p id="recheck"></p>
+              <button id="plan" class="link"></button>
             </div>
             <details id="method">
               <summary>実艇での測り方</summary>
@@ -131,13 +135,17 @@
           <p id="editStatus"></p>
           <div class="actions">
             <button id="clear">新しい記録</button
-            ><button class="primary" type="submit" form="log">記録を保存</button>
+            ><button class="primary" id="saveTop" type="submit" form="log">記録を保存</button>
           </div>
         </div>
         <p class="error" id="invalid" role="alert" hidden>
           赤枠の入力は下書きに保存されません。数値や日付を見直してください。
         </p>
-        \n
+        <div class="actions jumps" aria-label="記入欄へ移動">
+          <button data-jump="part-1">マスト</button><button data-jump="part-2">張力</button>
+          <button data-jump="part-3">帰着後の追記 ↓</button>
+        </div>
+        <div id="previous" class="panel" hidden></div>
         <form id="log"></form>
         <aside class="panel">
           <details>
@@ -151,16 +159,18 @@
       </section>
       <section id="history" hidden>
         <div class="panel section-bar">
-          <p>艇ごとに、出艇前の設定と帆走後の結果を残せます。</p>
+          <p>保存先はこのブラウザです。端末の変更前に全艇の記録と下書きをファイルに保存してください。</p>
           <div class="actions">
-            <button id="export">全艇を保存</button><button id="import">バックアップを復元</button
+            <button id="rescue" hidden>読めないデータを退避</button><button id="export">全艇を保存</button
+            ><button id="import">バックアップを復元</button
             ><input type="file" accept=".json,application/json" hidden id="upload" />
           </div>
         </div>
+        <button id="jumpLogs" data-jump="logPanel" hidden>記録一覧・追記へ ↓</button>
         <div class="history">
-          <div class="panel">
+          <div class="panel" id="logPanel">
             <div class="split">
-              <h2 id="count"></h2>
+              <h2 id="count" tabindex="-1"></h2>
               <a href="#measure">実測を記録 →</a>
             </div>
             <div id="logs"></div>
@@ -174,7 +184,8 @@
       <noscript>RIG NOTE を使うには JavaScript を有効にしてください。</noscript>
     </main>
     <footer class="wrap">
-      <a href="https://dit-lab.jp/">Created by Dit-Lab,(Daiki ITO)</a><span>RIG NOTE　/　420 &amp; 470</span>
+      <a href="https://dit-lab.jp/">Created by Dit-Lab,(Daiki ITO)</a
+      ><span id="connection" role="status">RIG NOTE　/　420 &amp; 470</span>
     </footer>
     <dialog id="boatDialog">
       <form id="boatForm">
@@ -183,12 +194,12 @@
           >艇名・セール番号<input required id="boatName" placeholder="例　JPN 1234" maxlength="45"
         /></label>
         <div class="actions">
-          <button type="button" id="cancel">閉じる</button><button type="button" id="rename">名前を変更</button
+          <button type="button" id="cancel">閉じる</button
+          ><button type="button" id="rename">名前を変更</button
           ><button class="primary">新しい艇を追加</button>
         </div>
         <p class="fine">別の艇を追加すると、実測欄と記録は分かれます。</p>
       </form>
     </dialog>
-    <div id="toast" role="status" hidden></div>
   </body>
 </html>

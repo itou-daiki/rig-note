@@ -130,7 +130,10 @@ export function draw(c, m, ref, k, angle, sails) {
     '#acc5ce',
     3,
   )
-  g += poly([project(500, -120), project(L * 0.61, -120), project(L * 0.61, 120), project(500, 120)], '#98bdc7')
+  g += poly(
+    [project(500, -120), project(L * 0.61, -120), project(L * 0.61, 120), project(500, 120)],
+    '#98bdc7',
+  )
   for (const s of [-1, 1]) {
     g += path([project(640, s * 390), project(m.step - 460, s * 432)], '#4f90a1', 4)
     g += path([chain(s), bow], '#8fb4bc', 1)
@@ -178,7 +181,7 @@ export function draw(c, m, ref, k, angle, sails) {
     )
   }
   if (k === 'rake') {
-    g += path([stern, top], gold, 2, 'none', dashed)
+    g += path([stern, top], gold, 2)
     g += dot(stern, 4, gold)
   }
   if (k === 'bend') g += path([heel, top], ink, 1.5, 'none', dashed)
@@ -195,7 +198,8 @@ export function draw(c, m, ref, k, angle, sails) {
     g += dot(end, 3, k === 'side' ? gold : teal) + dot(chain(s), 3, teal)
   }
   g += path([forest, hounds], k === 'frontPull' ? gold : teal, 2 + 0.34 * m.frontPull)
-  if (['chock', 'pull', 'step'].includes(k)) g += path([project(m.step - 350), project(m.step + 350)], gold, 5)
+  if (['chock', 'pull', 'step'].includes(k))
+    g += path([project(m.step - 350), project(m.step + 350)], gold, 5)
   g +=
     path([top, [top[0], top[1] - 15]], ice, 1.2) +
     poly(
@@ -208,7 +212,10 @@ export function draw(c, m, ref, k, angle, sails) {
       'none',
     )
   if (Object.keys(m).some((n) => m[n] !== ref[n])) {
-    g += path(mastLine(ref), '#376680', 2, 'none', dashed)
+    if (['rake', 'step', 'bend'].some((n) => m[n] !== ref[n])) {
+      g += path(mastLine(ref), ink, 3.5, 'none', dashed)
+      g += path(mastLine(ref), ice, 1.8, 'none', dashed)
+    }
     if (k === 'rake') g += path([stern, mast(ref, 1)], ice, 1, 'none', dashed)
     if (k === 'spread' || k === 'deflect')
       g += path([spread(ref, -1), mast(ref, 0.49), spread(ref, 1)], ink, 2, 'none', dashed)
@@ -248,12 +255,19 @@ export function draw(c, m, ref, k, angle, sails) {
     ty - 8,
     label,
     gold,
-    15,
+    20,
     left ? 'start' : 'end',
     'paint-order="stroke" stroke="#0b3048" stroke-width="4"',
   )
-  g += text(22, 488, cos < -0.15 ? '← 艇首' : cos > 0.15 ? '艇尾' : sin > 0 ? '左舷' : '右舷', ice, 12)
-  g += text(508, 488, cos < -0.15 ? '艇尾' : cos > 0.15 ? '艇首 →' : sin > 0 ? '右舷' : '左舷', ice, 12, 'end')
+  g += text(22, 488, cos < -0.15 ? '← 艇首' : cos > 0.15 ? '艇尾' : sin > 0 ? '左舷' : '右舷', ice, 16)
+  g += text(
+    508,
+    488,
+    cos < -0.15 ? '艇尾' : cos > 0.15 ? '艇首 →' : sin > 0 ? '右舷' : '左舷',
+    ice,
+    16,
+    'end',
+  )
   return g
 }
 
@@ -298,7 +312,7 @@ export function detail(k, m, ref) {
           old ? cold : hot,
           1,
           'none',
-          dashed,
+          old ? dashed : '',
         )
       if (k === 'step') g += dot([x, 74], 3, old ? cold : hot)
       if (k === 'bend')
