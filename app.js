@@ -20,7 +20,6 @@ import {
   archive,
   restore,
   delta,
-  setup,
   trim,
   overlay,
 } from './rig.js'
@@ -209,6 +208,7 @@ const fmt = (k, v) =>
         : (v > 0 ? '前 ' : '後 ') + Math.abs(v) + ' %'
       : v.toLocaleString('ja') + ' mm'
 function renderTools() {
+  syncMeasurements()
   const f = fields(boat.c)
   $('tools').innerHTML = Object.keys(f)
     .map((k) => '<button data-tool="' + k + '">' + short[k] + '</button>')
@@ -243,33 +243,76 @@ function choose(k) {
   $('method').open = false
   update()
 }
-// A drawing can mix measured dimensions and model defaults. Identify each independently.
-function sourceLabel(k) {
-  const measured = lab.points?.[k]
-  if (!measured) return '練習値'
-  const match = measured.findLast(({ value }) => lab.m[k] === value)
-  if (!match) return '図で変更'
-  const index = boat.logs.indexOf(match.record)
-  return index < 0 ? '読込時の値' : '実測 #' + (boat.logs.length - index)
+// Only saved records from this boat may supply a measured mark.
+const numberOf = (record) => boat.logs.length - boat.logs.indexOf(record)
+function measuredValues(k) {
+  return lab.loaded?.used.includes(k) ? lab.loaded.records.map((record) => +record[k]) : []
 }
-function readPoints(keys, ...records) {
-  lab.points = Object.fromEntries(
-    keys.map((k) => [k, records.map((record) => ({ record, value: Number(record[k]) }))]),
-  )
-  lab.measuredChocks = lab.points.chock?.map((p) => p.value) || []
+function sourceLabel(k) {
+  const values = measuredValues(k)
+  if (!values.length) return '練習値'
+  const index = values.lastIndexOf(lab.m[k])
+  return index < 0 ? '図で変更' : '実測 #' + numberOf(lab.loaded.records[index])
+}
+function loadedBasis() {
+  const { records: [a, b], used } = lab.loaded
+  const names = used.map((k) => short[k]).join('、')
+  return b
+    ? '前 #' + numberOf(a) + ' → 後 #' + numberOf(b) + '。共通の実測（' + names + '）だけを反映し、その他は練習用の値に固定'
+    : a.date + '　#' + numberOf(a) + ' の実測（' + names + '）。それ以外は練習用の値'
+}
+function loadMeasurements(records, { m, ref, used }) {
+  lab.loaded = { records, used }
+  lab.m = m
+  lab.ref = ref
+  lab.k = used.find((k) => m[k] !== ref[k]) || used[0]
+  lab.basis = ''
+  lab.release = ''
+}
+function resetDrawing(reason = '') {
+  lab.loaded = null
+  lab.ref = base(boat.c)
+  lab.m = base(boat.c)
+  lab.basis = 'メーカー例をもとにした練習用の基準'
+  lab.release = reason
+}
+function syncMeasurements() {
+  if (!lab.loaded) return
+  const { records, used } = lab.loaded
+  const current = records.map((old) => boat.logs.find((log) => log.id === old.id))
+  if (current.some((log) => !log)) return resetDrawing('元の記録を削除')
+  if (current.every((log, i) => log === records[i])) return
+  const view = overlay(boat.c, ...current)
+  if (!view.used.length) {
+    const [a, b] = current
+    if (b && a.mast.trim() !== b.mast.trim()) return resetDrawing('マスト違いで解除')
+    if (b && a.method.trim() !== b.method.trim()) return resetDrawing('計測条件違いで解除')
+    return resetDrawing('実測の反映を解除')
+  }
+  // A debrief edit shouldn't undo an experiment. Rebase only on changed dimensions.
+  if (used.length === view.used.length && used.every((k) =>
+    view.used.includes(k) && current.every((log, i) => +log[k] === +records[i][k])
+  )) {
+    lab.loaded.records = current
+    return
+  }
+  loadMeasurements(current, view)
 }
 function update() {
   const { m, ref, k, basis } = lab
   const f = fields(boat.c),
     diff = m[k] - ref[k]
-  $('basis').textContent = '基準　' + basis
+  $('basis').textContent = '基準　' + (basis || loadedBasis())
   $('scene-caption').textContent = boat.c + ' 級・模式図'
   $('slider').step = (m[k] - f[k].min) % f[k].step === 0 ? f[k].step : 'any'
   $('slider').value = m[k]
   attr($('slider'), 'valuetext', fmt(k, m[k]))
   $('value').textContent = fmt(k, m[k])
   $('source').textContent = sourceLabel(k)
-  $('scene-key').textContent = diff === 0 ? '↔ ドラッグで回転' : '基準　' + (relative(k) && !ref[k] ? '0 段階' : fmt(k, ref[k]))
+  const source = !basis && lab.loaded.used.includes(k) ? ' #' + numberOf(lab.loaded.records[0]) : ''
+  $('scene-key').textContent = diff === 0
+    ? lab.release || '↔ ドラッグで回転'
+    : '基準' + source + '　' + (relative(k) && !ref[k] ? '0 段階' : fmt(k, ref[k]))
   $('slider').parentElement.style.setProperty('--mark', (ref[k] - f[k].min) / (f[k].max - f[k].min))
   $('minus').disabled = m[k] <= f[k].min
   $('plus').disabled = m[k] >= f[k].max
@@ -294,7 +337,7 @@ function update() {
     : ''
   $('undo').disabled = $('freeze').disabled = !changed.length
   // An imported wedge is a measurement, even when it happens to be on the slider grid.
-  const privateWedge = boat.c === '420' && lab.measuredChocks?.includes(m.chock)
+  const privateWedge = boat.c === '420' && measuredValues('chock').includes(m.chock)
   const practice = privateWedge ? { ...m, chock: 0 } : m
   $('trim').href = trim(boat.c, practice, lab.wind)
   $('handoff').textContent =
@@ -312,9 +355,8 @@ function alter(value) {
 }
 $('slider').oninput = (e) => alter(Number(e.target.value))
 function nudge(direction) {
-  const { k, m, ref, points } = lab
-  const marks = points?.[k]?.map((p) => p.value) || []
-  m[k] = nextMark(fields(boat.c)[k], m[k], direction, [ref[k], ...marks])
+  const { k, m, ref } = lab
+  m[k] = nextMark(fields(boat.c)[k], m[k], direction, [ref[k], ...measuredValues(k)])
   update()
 }
 $('minus').onclick = () => nudge(-1)
@@ -330,15 +372,13 @@ $('wind').onchange = (e) => {
   update()
 }
 $('reset').onclick = () => {
-  readPoints([])
-  lab.ref = base(boat.c)
-  lab.m = base(boat.c)
-  lab.basis = 'メーカー例をもとにした練習用の基準'
+  resetDrawing()
   update()
 }
 $('freeze').onclick = () => {
   lab.ref = { ...lab.m }
   lab.basis = '自分で決めた設定（このタブのみ）'
+  lab.release = ''
   update()
 }
 $('undo').onclick = () => {
@@ -627,11 +667,12 @@ function feedback() {
 function measure() {
   $('invalid').hidden = true
   const v = boat.draft
+  const original = boat.logs.find((log) => log.id === v.id)
   showReference(v)
-  $('saveTop').textContent = editing() ? '記録を更新' : '記録を保存'
+  $('saveTop').textContent = original ? '記録を更新' : '記録を保存'
   $('editStatus').textContent =
-    (editing()
-      ? '追記・編集　' + labelOf(v, boat.logs.length - boat.logs.findIndex((l) => l.id === v.id)) + ' を更新します。'
+    (original
+      ? '追記・編集　' + boat.name + '　保存済み　' + labelOf(original, numberOf(original)) + '。'
       : '新しい記録です。測っていない項目は空欄のままにします。') +
     (locked ? '' : ' 下書きは自動保存します。')
   $('log').innerHTML =
@@ -669,7 +710,7 @@ function measure() {
       })
       .join('') +
     '<div class="actions save"><button type="submit" class="primary">' +
-    (editing() ? '記録を更新' : '記録を保存') +
+    $('saveTop').textContent +
     '</button></div>'
   markTopic(v.focus)
   feedback()
@@ -699,6 +740,23 @@ $('clear').onclick = () => {
   persist()
   measure()
 }
+const invalidFields = () => all('#log [aria-invalid=true]')
+$('review').onclick = () => {
+  const first = invalidFields()[0]
+  first.focus({ preventScroll: true })
+  first.scrollIntoView({ block: 'center' })
+}
+function showIssues() {
+  const fields = invalidFields()
+  $('invalid').hidden = !fields.length
+  if (!fields.length) return
+  const pending = fields.filter((el) => $('unit-' + el.name)?.hidden === false)
+  const message = []
+  if (pending.length)
+    message.push(pending.map((el) => short[el.name]).join('・') + 'は mm で入力してください。')
+  if (fields.length > pending.length) message.push('数値や日付の入力エラーは下書きに残りません。')
+  $('issue').textContent = message.join(' ')
+}
 $('log').oninput = (e) => {
   const el = e.target
   if (el.type === 'date') {
@@ -716,12 +774,20 @@ $('log').oninput = (e) => {
     }
     const hint = $('unit-' + el.name)
     if (hint) {
-      hint.hidden = !suspectUnit(el.name, el.value)
+      el.removeAttribute('aria-describedby')
+      hint.hidden = !el.validity.valid || !suspectUnit(el.name, el.value)
       if (!hint.hidden) {
         const mm = Number((+el.value * 1000).toFixed(3))
-        const example = mm >= 1000 && mm <= +el.max ? ' ' + el.value + ' m なら ' + mm + ' mm です。' : ''
-        hint.textContent = '単位は mm です。桁数を確認してください。' + example
+        hint.textContent = mm <= +el.max
+          ? el.value + ' m なら ' + mm + ' mm と入力'
+          : '単位は mm です。桁数を確認してください。'
+        el.setAttribute('aria-describedby', hint.id)
         el.setCustomValidity(hint.textContent)
+        // Valid in the draft format, but never commit or silently convert a suspected unit error.
+        if (boat.draft[el.name] !== el.value) {
+          boat.draft[el.name] = el.value
+          persist()
+        }
       }
     }
   }
@@ -731,11 +797,11 @@ $('log').oninput = (e) => {
       $('balance').hidden = false
     }
     el.setAttribute('aria-invalid', 'true')
-    $('invalid').hidden = false
+    showIssues()
     return
   }
   el.removeAttribute('aria-invalid')
-  $('invalid').hidden = !$('log').querySelector('[aria-invalid=true]')
+  showIssues()
   if (el.name) {
     boat.draft[el.name] = el.value
     if (el.name === 'focus') markTopic(el.value)
@@ -798,9 +864,12 @@ function rememberPair(id, pair, device = true) {
 }
 function logSummary(l) {
   const line = (name, value) => value ? '<p><b>' + name + '</b>　' + esc(value) + '</p>' : ''
+  const gauge = (value) => value ? value + ' 目盛' : '未測定'
   return (
     line('仮説', l.hypothesis) +
     line('調整', [short[l.focus], l.memo].filter(Boolean).join('　')) +
+    line('計測条件', l.method) +
+    line('サイド', l.port || l.star ? '左舷 ' + gauge(l.port) + '　右舷 ' + gauge(l.star) : '') +
     line('用具', [l.mast, l.sail].filter(Boolean).join('　')) +
     line('並走', [l.partner, l.speed && '艇速 ' + l.speed, l.angle && '角度 ' + l.angle].filter(Boolean).join('　')) +
     line('観察', [l.helm, l.result].filter(Boolean).join('　')) +
@@ -988,7 +1057,8 @@ function compare(selected = false) {
     comparisonNotes(a, b, num) +
     s +
     '</table><p class="fine">差は「後 − 前」。— は未記入または比較できない値、0 は実測のゼロまたは差なしです。目盛は同一のゲージ・径・構成で比較します。前方は測定箇所とジブの状態も揃えます。</p>'
-  const { m, ref, used } = overlay(boat.c, a, b)
+  const view = overlay(boat.c, a, b)
+  const { m, ref, used } = view
   const changed = used.filter((k) => ref[k] !== m[k])
   if (!changed.length) {
     if (a.mast.trim() !== b.mast.trim() || a.method.trim() !== b.method.trim())
@@ -1001,18 +1071,7 @@ function compare(selected = false) {
   preview.textContent = '2回の実測を図に重ねる'
   preview.className = 'primary overlay'
   preview.onclick = () => {
-    readPoints(used, a, b)
-    lab.ref = ref
-    lab.m = m
-    lab.k = changed[0]
-    lab.basis =
-      '前 #' +
-      (boat.logs.length - boat.logs.indexOf(a)) +
-      ' → 後 #' +
-      (boat.logs.length - boat.logs.indexOf(b)) +
-      '。共通の実測（' +
-      used.map((k) => short[k]).join('、') +
-      '）だけを反映し、その他は練習用の値に固定'
+    loadMeasurements([a, b], view)
     lab.angle = 0
     lab.sails = false
     location.hash = 'lab'
@@ -1035,15 +1094,11 @@ $('logs').onclick = (e) => {
     return
   }
   if (action === 'test') {
-    const m = setup({ c: boat.c, draft: v })
-    const used = Object.keys(m).filter((k) => !relative(k) && k !== 'pull' && v[k] !== '' && m[k] === +v[k])
+    const view = overlay(boat.c, v)
+    const { used } = view
     if (!used.length)
       return alert('図に反映できる範囲の寸法がありません。実測の目盛は相対表示には変換しません。')
-    readPoints(used, v)
-    lab.ref = { ...m }
-    lab.m = m
-    lab.k = used[0]
-    lab.basis = v.date + ' の実測（' + used.map((k) => short[k]).join('、') + '）。それ以外は練習用の値'
+    loadMeasurements([v], view)
     location.hash = 'lab'
     toast('実測　' + used.map((k) => short[k]).join('、') + '。その他は練習用です。')
     return

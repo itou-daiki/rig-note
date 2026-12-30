@@ -77,13 +77,7 @@ export function balance(v) {
   return delta('port', v, { ...v, port: v.star })
 }
 export function setup({ c, draft }) {
-  const m = base(c)
-  for (const [k, f] of Object.entries(fields(c))) {
-    if (['side', 'stay', 'frontPull', 'pull'].includes(k)) continue
-    const v = parseReading(draft[k])
-    if (v !== null && v >= f.min && v <= f.max) m[k] = v
-  }
-  return m
+  return overlay(c, draft).m
 }
 export const readings = (c) => ({
   rake: ['レーキ', 'mm', 1, 10000],
@@ -231,7 +225,7 @@ export function trim(c, m, wind) {
 }
 
 // Do not invent a before/after difference for a missing or off-scale reading.
-export function overlay(c, a, b) {
+export function overlay(c, a, b = a) {
   const ref = base(c),
     m = base(c),
     used = []
