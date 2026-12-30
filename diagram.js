@@ -170,13 +170,13 @@ export function draw(c, m, ref, k, angle, sails) {
   const mastLine = (a) => points(44, (t) => mast(a, t))
   g += path(mastLine(m), ink, 6) + path(mastLine(m), ['bend', 'rake'].includes(k) ? gold : ice, 3)
   const lead = mast(m, 0.37, 0, 90)
+  const stay = (t) => {
+    const p = between(hounds, project(L, 0, 95), t)
+    return [p[0] + (3 - m.stay) * Math.sin(Math.PI * t) * 2.7 * cos, p[1]]
+  }
   if (k === 'stay' || k === 'frontPull') {
-    const front = project(L, 0, 95)
     g += path(
-      points(28, (t) => {
-        const p = between(hounds, front, t)
-        return [p[0] + (3 - m.stay) * Math.sin(Math.PI * t) * 2.7 * cos, p[1]]
-      }),
+      points(28, stay),
       k === 'stay' ? gold : ice,
       2 + 0.27 * m.stay,
     )
@@ -184,8 +184,15 @@ export function draw(c, m, ref, k, angle, sails) {
       g += path([mast(m, 0.18, 0, 90), lead, hounds], gold, 3)
   }
   if (k === 'rake') {
-    g += path([stern, top], gold, 2)
-    g += dot(stern, 4, gold)
+    g += path([stern, top], ink, 4) + path([stern, top], gold, 2.4)
+    const dock = stern[0] < 265 ? 24 : 506
+    const edge = dock === 24 ? 'start' : 'end'
+    const guide = [stern, [stern[0], 319], [dock, 319]]
+    g += path(guide, ink, 4) + path(guide, gold, 1.6)
+    g += dot(stern, 10, 'none', gold) + dot(stern, 5, gold)
+    g += text(dock, 309, '艇尾の上縁', gold, 18, edge,
+      'class="datum" paint-order="stroke" stroke="#0b3048" stroke-width="5"')
+
   }
   if (k === 'bend') g += path([heel, top], ink, 1.5, 'none', dashed)
   for (const s of [-1, 1]) {
@@ -226,7 +233,7 @@ export function draw(c, m, ref, k, angle, sails) {
   const target = {
     rake: top,
     side: between(spread(m, -1), chain(-1), 0.52),
-    stay: between(hounds, bow, 0.58),
+    stay: stay(0.58),
     frontPull: lead,
     bend: mast(m, 0.49),
     deflect: spread(m, -1),
@@ -260,8 +267,10 @@ export function draw(c, m, ref, k, angle, sails) {
     gold,
     20,
     left ? 'start' : 'end',
-    'paint-order="stroke" stroke="#0b3048" stroke-width="4"',
+    'class="datum" paint-order="stroke" stroke="#0b3048" stroke-width="5"',
   )
+  g += dot(target, 10, 'none', gold)
+  g += '<g class="orientation">'
   g += text(22, 488, cos < -0.15 ? '← 艇首' : cos > 0.15 ? '艇尾' : sin > 0 ? '左舷' : '右舷', ice, 16)
   g += text(
     508,
@@ -271,7 +280,7 @@ export function draw(c, m, ref, k, angle, sails) {
     16,
     'end',
   )
-  return g
+  return g + '</g>'
 }
 
 // Each inset illustrates just one adjustment. Deliberate magnification, no loads inferred.

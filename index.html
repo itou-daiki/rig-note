@@ -14,65 +14,71 @@
     <script type="module" src="./app.js"></script>
   </head>
   <body>
-    <header>
-      <div class="wrap bar">
-        <a class="brand" href="#lab"><img src="./mark.svg" alt="" width="39" height="39" />RIG NOTE</a>
-        <nav aria-label="ページ">
-          <a href="#lab">調整を試す</a><a href="#measure">実測を記録</a><a href="#history">記録を比較</a>
-        </nav>
-        <div class="classes" aria-label="艇種">
+    <header class="wrap">
+      <div class="bar">
+        <a class="brand" href="#lab">
+          <img src="./mark.svg" alt="" width="44" height="44" />
+          <span>RIG NOTE<small>420・470 リグ調整</small></span>
+        </a>
+        <div class="classes" role="group" aria-label="艇種">
           <button data-class="420">420</button><button data-class="470">470</button>
+        </div>
+      </div>
+      <div class="toolbar">
+        <nav aria-label="ページ">
+          <a href="#lab">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2v14H3L13 2Zm3 5 5 9h-5zM2 19l3 3h13l4-3Z"/></svg>調整を試す</a>
+          <a href="#measure">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H4v17h16v-9M9 12 19 2l3 3-10 10-4 1Z"/></svg>実測を記録</a>
+          <a href="#history">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18m-9 0v11M3 14.5h18"/></svg>記録を比較</a>
+        </nav>
+        <div class="fleet">
+          <label for="boats">使用艇</label>
+          <select id="boats"></select>
+          <button id="manage">艇の管理</button>
         </div>
       </div>
     </header>
     <main class="wrap">
-      <div class="title">
-        <h1 tabindex="-1">リグの調整</h1>
-        <div class="fleet">
-          <label for="boats">艇</label
-          ><select id="boats"></select
-          ><button id="manage">艇の管理</button>
-        </div>
-      </div>
+      <h1 class="sr" tabindex="-1">リグの調整</h1>
       <div id="toast" role="status" hidden></div>
       <p id="warning" class="error" role="alert" hidden></p>
       <section id="lab" aria-label="調整を試す">
         <div class="deck">
-          <section class="scene">
-            <div class="scene-bar">
-              <div class="views" aria-label="視点">
-                <button data-yaw="31">斜め</button><button data-yaw="0">横</button
-                ><button data-yaw="90">後ろ</button>
+          <div class="instrument">
+            <section class="scene" aria-label="艇の模式図">
+              <div class="scene-bar">
+                <div class="views" aria-label="視点">
+                  <button data-yaw="31">斜め</button><button data-yaw="0">横</button
+                  ><button data-yaw="90">後ろ</button>
+                </div>
+                <button id="sails" aria-pressed="true">帆を隠す</button>
               </div>
-              <button id="sails" aria-pressed="true">帆を隠す</button>
-            </div>
-            <svg
-              id="boat"
-              viewBox="0 0 530 505"
-              tabindex="0"
-              role="slider"
-              aria-label="艇の向き。左右にドラッグするか矢印キーで回転"
-              aria-valuemin="-180"
-              aria-valuemax="180"
-            ></svg>
-            <div class="scene-bottom">
-              <span>↔ ドラッグで回転</span><span id="scene-caption">420 級</span>
-            </div>
-          </section>
-          <section class="panel tuning">
-            <div class="split">
-              <h2>どこを変える？</h2>
-              <button class="link" id="reset">初期値に戻す</button>
-            </div>
-            <div id="tools"></div>
+              <svg
+                id="boat"
+                viewBox="0 0 530 505"
+                tabindex="0"
+                role="slider"
+                aria-label="艇の向き。左右にドラッグするか矢印キーで回転"
+                aria-valuemin="-180"
+                aria-valuemax="180"
+              ></svg>
+              <div class="scene-bottom">
+                <span id="scene-key">↔ ドラッグで回転</span><span id="scene-caption">420 級</span>
+              </div>
+            </section>
             <div id="adjust">
               <div class="split">
-                <h3 id="param"></h3>
+                <div><h3 id="param"></h3><span id="source"></span></div>
                 <output for="slider" id="value"></output>
               </div>
               <div class="slider-row">
-                <button id="minus" aria-label="1段階下げる">−</button
-                ><input type="range" id="slider" aria-labelledby="param" /><button
+                <button id="minus" aria-label="1段階下げる">−</button>
+                <div class="rail">
+                  <input type="range" id="slider" aria-labelledby="param" aria-describedby="source scene-key diff" />
+                </div>
+                <button
                   id="plus"
                   aria-label="1段階上げる"
                 >
@@ -81,6 +87,14 @@
               </div>
               <div class="ends"><span id="low"></span><span id="diff"></span><span id="high"></span></div>
             </div>
+          </div>
+          <section class="panel tuning">
+            <div class="split">
+              <h2>調整する箇所</h2>
+              <button class="link" id="reset">初期値に戻す</button>
+            </div>
+            <div id="tools"></div>
+            <div class="cue"><h3>測る位置</h3><p id="anchor"></p></div>
             <div class="cause">
               <div class="mini">
                 <svg viewBox="0 0 176 100" id="detail" aria-hidden="true"></svg
@@ -94,13 +108,12 @@
             <div class="tip">
               <h3>次に確かめること</h3>
               <p id="recheck"></p>
-              <button id="plan" class="link"></button>
             </div>
             <details id="method">
               <summary>実艇での測り方</summary>
               <p id="how"></p>
-              <a href="#measure">この艇の実測を記録する →</a>
             </details>
+            <button id="plan" class="primary"></button>
           </section>
         </div>
         <div class="under">
@@ -142,10 +155,10 @@
           赤枠の入力は下書きに保存されません。数値や日付を見直してください。
         </p>
         <div class="actions jumps" aria-label="記入欄へ移動">
-          <button data-jump="part-1">マスト</button><button data-jump="part-2">張力</button>
-          <button data-jump="part-3">帰着後の追記 ↓</button>
+          <button data-jump="part-0">作戦</button><button data-jump="part-1">マスト</button><button data-jump="part-2">張力</button>
+          <button data-jump="part-3">帰着後の追記</button>
         </div>
-        <div id="previous" class="panel" hidden></div>
+        <section id="previous" class="panel" hidden></section>
         <form id="log"></form>
         <aside class="panel">
           <details>
@@ -158,16 +171,14 @@
         </aside>
       </section>
       <section id="history" hidden>
-        <div class="panel section-bar">
-          <p>保存先はこのブラウザです。端末の変更前に全艇の記録と下書きをファイルに保存してください。</p>
-          <div class="actions">
-            <button id="rescue" hidden>読めないデータを退避</button><button id="export">全艇を保存</button
-            ><button id="import">バックアップを復元</button
-            ><input type="file" accept=".json,application/json" hidden id="upload" />
-          </div>
-        </div>
-        <button id="jumpLogs" data-jump="logPanel" hidden>記録一覧・追記へ ↓</button>
         <div class="history">
+          <div class="panel comparison">
+            <div class="split">
+              <h2>調整前後を比べる</h2>
+              <button id="jumpLogs" class="link" data-jump="logPanel" hidden>記録一覧 ↓</button>
+            </div>
+            <div id="compare"></div>
+          </div>
           <div class="panel" id="logPanel">
             <div class="split">
               <h2 id="count" tabindex="-1"></h2>
@@ -175,9 +186,13 @@
             </div>
             <div id="logs"></div>
           </div>
-          <div class="panel">
-            <h2>調整前後を比べる</h2>
-            <div id="compare"></div>
+        </div>
+        <div class="panel section-bar storage">
+          <p>保存先はこのブラウザです。端末の変更前に全艇の記録と下書きをファイルに保存してください。</p>
+          <div class="actions">
+            <button id="rescue" hidden>読めないデータを退避</button><button id="export">全艇を保存</button
+            ><button id="import">バックアップを復元</button
+            ><input type="file" accept=".json,application/json" hidden id="upload" />
           </div>
         </div>
       </section>

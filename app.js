@@ -1,5 +1,6 @@
 import {
   nextSession,
+  nextMark,
   balance,
   differences,
   incompatible,
@@ -24,7 +25,7 @@ import {
   overlay,
 } from './rig.js'
 import { draw, detail } from './diagram.js'
-import { instruction, guide } from './notes.js'
+import { instruction, guide, measurePoint } from './notes.js'
 
 const $ = (id) => document.getElementById(id)
 const all = (s) => [...document.querySelectorAll(s)]
@@ -233,24 +234,43 @@ function choose(k) {
   $('detail').closest('.cause').classList.toggle('front-lines', front)
   $('detail').nextElementSibling.textContent = front
     ? '別々の線を示した艤装例。たわみ・引き量は模式表示'
-    : '破線は基準・変化を強調'
+    : '破線は基準。変化を強調'
   const note = instruction(boat.c, k)
+  $('anchor').textContent = measurePoint(boat.c, k).anchor
   $('how').textContent = note[3]
   $('low').textContent = note[5]
   $('high').textContent = note[6]
   $('method').open = false
   update()
 }
+// A drawing can mix measured dimensions and model defaults. Identify each independently.
+function sourceLabel(k) {
+  const measured = lab.points?.[k]
+  if (!measured) return '練習値'
+  const match = measured.findLast(({ value }) => lab.m[k] === value)
+  if (!match) return '図で変更'
+  const index = boat.logs.indexOf(match.record)
+  return index < 0 ? '読込時の値' : '実測 #' + (boat.logs.length - index)
+}
+function readPoints(keys, ...records) {
+  lab.points = Object.fromEntries(
+    keys.map((k) => [k, records.map((record) => ({ record, value: Number(record[k]) }))]),
+  )
+  lab.measuredChocks = lab.points.chock?.map((p) => p.value) || []
+}
 function update() {
   const { m, ref, k, basis } = lab
   const f = fields(boat.c),
     diff = m[k] - ref[k]
   $('basis').textContent = '基準　' + basis
-  $('scene-caption').textContent = boat.c + (basis.includes('実測') ? ' 級・実測を含む模式図' : ' 級・模式図')
+  $('scene-caption').textContent = boat.c + ' 級・模式図'
   $('slider').step = (m[k] - f[k].min) % f[k].step === 0 ? f[k].step : 'any'
   $('slider').value = m[k]
   attr($('slider'), 'valuetext', fmt(k, m[k]))
   $('value').textContent = fmt(k, m[k])
+  $('source').textContent = sourceLabel(k)
+  $('scene-key').textContent = diff === 0 ? '↔ ドラッグで回転' : '基準　' + (relative(k) && !ref[k] ? '0 段階' : fmt(k, ref[k]))
+  $('slider').parentElement.style.setProperty('--mark', (ref[k] - f[k].min) / (f[k].max - f[k].min))
   $('minus').disabled = m[k] <= f[k].min
   $('plus').disabled = m[k] >= f[k].max
   $('diff').textContent =
@@ -263,7 +283,7 @@ function update() {
   $('effect').textContent =
     note[k === 'pull' ? (m[k] < 0 ? 1 : m[k] > 0 ? 2 : 0) : diff === 0 ? 0 : diff < 0 ? 1 : 2]
   const changed = Object.keys(m).filter((n) => m[n] !== ref[n])
-  $('plan').textContent = short[k] + 'を今回のテーマにする →'
+  $('plan').textContent = short[k] + 'をテーマに記録 →'
   $('recheck').textContent =
     (changed.length > 1 ? '図では複数箇所を変更中です。実艇では一つずつ試します。' : '') + note[4]
   for (const el of all('[data-tool]')) el.classList.toggle('changed', changed.includes(el.dataset.tool))
@@ -291,17 +311,26 @@ function alter(value) {
   update()
 }
 $('slider').oninput = (e) => alter(Number(e.target.value))
-for (const sign of [-1, 1])
-  $(sign === 1 ? 'plus' : 'minus').onclick = () => {
-    const step = fields(boat.c)[lab.k].step
-    alter((sign > 0 ? Math.floor(lab.m[lab.k] / step) + 1 : Math.ceil(lab.m[lab.k] / step) - 1) * step)
-  }
+function nudge(direction) {
+  const { k, m, ref, points } = lab
+  const marks = points?.[k]?.map((p) => p.value) || []
+  m[k] = nextMark(fields(boat.c)[k], m[k], direction, [ref[k], ...marks])
+  update()
+}
+$('minus').onclick = () => nudge(-1)
+$('plus').onclick = () => nudge(1)
+$('slider').onkeydown = (e) => {
+  const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]
+  if (!step) return
+  e.preventDefault()
+  nudge(step)
+}
 $('wind').onchange = (e) => {
   lab.wind = Number(e.target.value)
   update()
 }
 $('reset').onclick = () => {
-  lab.measuredChocks = []
+  readPoints([])
   lab.ref = base(boat.c)
   lab.m = base(boat.c)
   lab.basis = 'メーカー例をもとにした練習用の基準'
@@ -420,6 +449,9 @@ function groups(c) {
 function field(k, v) {
   const num = readings(boat.c)[k]
   const [label, hint] = num || meta[k]
+  const prev = num && boat.logs.find((l) => l.id === v.source)
+  const reading = prev?.[k]?.trim()
+  const reference = reading ? '<small class="was" data-prev="' + k + '"></small>' : ''
   const value = esc(v[k]),
     at = 'name="' + k + '" id="f-' + k + '"'
   let control
@@ -473,6 +505,7 @@ function field(k, v) {
     '<span>' +
     control +
     '</span>' +
+    reference +
     (['rake', 'step'].includes(k) ? '<small hidden id="unit-' + k + '" role="alert"></small>' : '') +
     '</label>'
   )
@@ -544,9 +577,38 @@ function showReference(v) {
   }
   box.append(reuse)
 }
+function markTopic(focus) {
+  for (const label of all('#log .topic')) label.classList.remove('topic')
+  for (const cue of all('#log .measure-cue')) cue.hidden = true
+  if (!focus) return
+  const { input, anchor } = measurePoint(boat.c, focus)
+  const target = $('f-' + input)
+  target.closest('label').classList.add('topic')
+  if (focus === 'side') $('f-star').closest('label').classList.add('topic')
+  const cue = target.closest('section').querySelector('.measure-cue')
+  cue.hidden = false
+  cue.textContent = short[focus] + '　' + anchor
+}
+// A reference under a field must obey the same comparison rules as the saved table.
+function showReadings(v) {
+  if (!v.source) return
+  const prev = boat.logs.find((l) => l.id === v.source)
+  if (!prev) return
+  const num = readings(boat.c)
+  for (const el of all('#log [data-prev]')) {
+    const k = el.dataset.prev
+    const issue = incompatible(k, prev, v)
+    const unit = num[k][1]
+    el.classList.toggle('ineligible', !!issue)
+    el.textContent = issue
+      ? '比較外（' + issue + '）'
+      : '前回 ' + prev[k] + ' ' + unit
+  }
+}
 function feedback() {
   const v = boat.draft
   const focus = v.focus
+  showReadings(v)
   $('checkpoints').hidden = !focus
   $('checkpoints').textContent = focus ? short[focus] + 'を変えたら　' + instruction(boat.c, focus)[4] : ''
   if ($('log').querySelector('[aria-invalid=true]')) return
@@ -596,6 +658,7 @@ function measure() {
           '"><h2 tabindex="-1">' +
           name +
           '</h2>' +
+          (i === 1 || i === 2 ? '<p class="measure-cue" hidden></p>' : '') +
           note +
           '<div class="grid">' +
           fieldGroup(keys, v) +
@@ -608,6 +671,7 @@ function measure() {
     '<div class="actions save"><button type="submit" class="primary">' +
     (editing() ? '記録を更新' : '記録を保存') +
     '</button></div>'
+  markTopic(v.focus)
   feedback()
   for (const k of ['rake', 'step']) {
     const el = $('f-' + k)
@@ -674,6 +738,7 @@ $('log').oninput = (e) => {
   $('invalid').hidden = !$('log').querySelector('[aria-invalid=true]')
   if (el.name) {
     boat.draft[el.name] = el.value
+    if (el.name === 'focus') markTopic(el.value)
     feedback()
     persist()
   }
@@ -744,6 +809,7 @@ function logSummary(l) {
 }
 function historyPage() {
   const logs = boat.logs
+  $('history').classList.toggle('single', logs.length < 2)
   $('jumpLogs').hidden = logs.length < 2
   $('count').textContent = 'この艇の記録　' + logs.length + ' 件'
   $('logs').innerHTML =
@@ -827,7 +893,7 @@ function comparisonNotes(a, b, num) {
       : '比較できる共通の測定値・設定がありません。'
   const raced = a.speed || b.speed || a.angle || b.angle
   const observed = raced || a.helm || b.helm || a.result.trim() || b.result.trim()
-  const lines = ['<p><b>' + summary + '</b></p>']
+  const lines = ['<p class="summary"><b>' + summary + '</b></p>']
   if (changed.includes('rake')) lines.push(rakeScale(a.rake, b.rake))
   for (const [reason, names] of excluded)
     lines.push('<p class="exception">比較外　' + names.join('、') + '（' + reason + '）</p>')
@@ -835,7 +901,14 @@ function comparisonNotes(a, b, num) {
     const which = (k) => label(k) + (a[k].trim() ? '（前のみ）' : '（後のみ）')
     lines.push('<p class="exception">片方のみ　' + missing.map(which).join('、') + '</p>')
   }
-  if (warnings.length) lines.push('<p class="caution conditions">' + warnings.join(' ／ ') + '</p>')
+  if (warnings.length) {
+    lines.push('<div class="conditions"><p class="caution">' + warnings.join(' ／ ') + '</p>')
+    const changes = ['sea', 'partner', 'direction', 'crew']
+      .filter((k) => different.includes(label(k)) && Math.max(a[k].length, b[k].length) <= 22)
+      .map((k) => '<div><strong>' + (k === 'partner' ? '並走' : label(k)) + '</strong><span>' + esc(a[k]) +
+        '</span><span aria-hidden="true">→</span><span>' + esc(b[k]) + '</span></div>')
+    lines.push(changes.join('') + '</div>')
+  }
   if (raced) lines.push('<p>艇速・角度は各回の並走艇が基準。</p>')
   if (changed.length > 1) {
     lines.push('<p>意図した変更と、連動した可能性のある差を分けて確認しましょう。</p>')
@@ -858,7 +931,8 @@ function rakeScale(before, after) {
   const point = (v, title) =>
     '<span style="left:' + pos(v) + '%">' + title + ' ' + v + '</span>'
   return '<div class="rake-scale" role="img" aria-label="レーキ実測、前 ' + a + ' mm、後 ' + b + ' mm">' +
-    '<div style="--pitch:' + 100 / (high - low) + '%">' +
+    '<div>' + Array.from({ length: high - low + 1 }, (_, i) =>
+      '<i style="left:' + pos((low + i) * step) + '%"></i>').join('') +
     point(a, '前') + point(b, '後') + '</div>' +
     '<small>' + tick(low) + '</small><small>1目盛 ' + tick(1) + ' mm</small><small>' + tick(high) + '</small></div>'
 }
@@ -875,12 +949,14 @@ function compare(selected = false) {
   const setupKeys = groups(boat.c)
     .flatMap(([, keys]) => keys)
     .filter((k) => !sailingKeys.includes(k))
+  // Put the readings next to the decision about which differences are comparable.
+  const ordered = (keys) => [...keys.filter((k) => num[k]), ...keys.filter((k) => !num[k])]
   const blocks = [
-    ['設定・実測', setupKeys],
+    ['設定・実測', ordered(setupKeys)],
     ['帆走', sailingKeys],
   ]
   const number = (log) => boat.logs.length - boat.logs.indexOf(log)
-  let s = '<table>'
+  let s = '<table aria-label="設定と帆走の比較。差は後から前を引いた値">'
   for (const [title, keys] of blocks) {
     if (!keys.some((k) => a[k] || b[k])) continue
     s +=
@@ -893,9 +969,10 @@ function compare(selected = false) {
       '</th><th scope="col">差</th></tr>'
     for (const k of keys) {
       if (!a[k] && !b[k]) continue
-      const label = num[k] ? num[k][0] + ' (' + num[k][1] + ')' : meta[k][0]
+      const label = num[k] ? num[k][0] + ' <span>(' + num[k][1] + ')</span>' :
+        k === 'method' ? '計測条件' : meta[k][0]
       s +=
-        '<tr><th scope="row">' +
+        (num[k] ? '<tr class="quantity">' : '<tr>') + '<th scope="row">' +
         label +
         '</th><td>' +
         esc((k === 'focus' ? short[a[k]] : a[k]) || '—') +
@@ -910,7 +987,7 @@ function compare(selected = false) {
   $('table').innerHTML =
     comparisonNotes(a, b, num) +
     s +
-    '</table><p class="fine">差は「後 − 前」。— は未記入または比較できない値、0 は実測のゼロまたは差なしです。目盛の比較には同一のゲージ・径・構成、前方は測定箇所も必要です。</p>'
+    '</table><p class="fine">差は「後 − 前」。— は未記入または比較できない値、0 は実測のゼロまたは差なしです。目盛は同一のゲージ・径・構成で比較します。前方は測定箇所とジブの状態も揃えます。</p>'
   const { m, ref, used } = overlay(boat.c, a, b)
   const changed = used.filter((k) => ref[k] !== m[k])
   if (!changed.length) {
@@ -924,7 +1001,7 @@ function compare(selected = false) {
   preview.textContent = '2回の実測を図に重ねる'
   preview.className = 'primary overlay'
   preview.onclick = () => {
-    lab.measuredChocks = used.includes('chock') ? [ref.chock, m.chock] : []
+    readPoints(used, a, b)
     lab.ref = ref
     lab.m = m
     lab.k = changed[0]
@@ -962,7 +1039,7 @@ $('logs').onclick = (e) => {
     const used = Object.keys(m).filter((k) => !relative(k) && k !== 'pull' && v[k] !== '' && m[k] === +v[k])
     if (!used.length)
       return alert('図に反映できる範囲の寸法がありません。実測の目盛は相対表示には変換しません。')
-    lab.measuredChocks = used.includes('chock') ? [m.chock] : []
+    readPoints(used, v)
     lab.ref = { ...m }
     lab.m = m
     lab.k = used[0]

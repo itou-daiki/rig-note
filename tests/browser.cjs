@@ -40,6 +40,16 @@ fs.mkdirSync(out, { recursive: true })
       await p.goto(url)
       await p.waitForSelector('#tools button')
       await snap('start')
+      const metrics = await p.evaluate(() => {
+        const rect = (selector) => document.querySelector(selector).getBoundingClientRect()
+        const controls = document.querySelectorAll('nav a, [data-tool], [data-class], .scene-bar button, #minus, #plus, #slider, #plan')
+        return {
+          undersized: [...controls].filter(el => el.offsetWidth < 44 || el.offsetHeight < 44).map(el => el.id || el.innerText),
+          gap: Math.round(rect('#adjust').top - rect('.scene').bottom),
+          font: parseFloat(getComputedStyle(document.querySelector('#effect')).fontSize),
+        }
+      })
+      assert.deepEqual(metrics, { undersized: [], gap: 0, font: 16 })
       for (const c of ['420', '470']) {
         await click('[data-class="' + c + '"]')
         const ks = await p.locator('[data-tool]').evaluateAll((els) => els.map((e) => e.dataset.tool))

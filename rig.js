@@ -270,3 +270,12 @@ export function differences(c, a, b) {
   }
   return { count, changed, missing }
 }
+
+// Keep an imported reading reachable between the normal stops, in both directions.
+export function nextMark({ min, max, step }, value, direction, readings = []) {
+  const up = direction === 1
+  const i = (value - min) / step
+  const grid = min + (up ? Math.floor(i) + 1 : Math.ceil(i) - 1) * step
+  const ahead = readings.filter((n) => (n - value) * direction > 0)
+  return up ? Math.min(max, grid, ...ahead) : Math.max(min, grid, ...ahead)
+}
