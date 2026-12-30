@@ -2,6 +2,7 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8" />
+    <script src="./dit-theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0b314b" />
     <title>RIG NOTE | 420・470級のチューニング</title>
@@ -11,18 +12,20 @@
     />
     <link rel="icon" href="./mark.svg" />
     <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./dit-chrome.css" />
     <script type="module" src="./app.js"></script>
   </head>
   <body>
     <header class="wrap">
       <div class="bar">
-        <a class="brand" href="#lab">
-          <img src="./mark.svg" alt="" width="44" height="44" />
-          <span>RIG NOTE<small>420・470 リグ調整</small></span>
+        <a data-dit-logo href="https://dit-lab.jp/">
+          <img src="./dit-lab.svg" alt="Dit-Lab." width="38" height="38" />
         </a>
-        <div class="classes" role="group" aria-label="艇種">
-          <button data-class="420">420</button><button data-class="470">470</button>
+        <div class="identity">
+          <a class="brand" href="#lab">RIG NOTE</a>
+          <a data-dit-credit="header" href="https://dit-lab.jp/profile/">Created by Dit-Lab,(Daiki ITO)</a>
         </div>
+        <button type="button" data-dit-theme-toggle aria-label="ダークモード" aria-pressed="false"></button>
       </div>
       <div class="toolbar">
         <nav aria-label="ページ">
@@ -34,6 +37,9 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18m-9 0v11M3 14.5h18"/></svg>記録を比較</a>
         </nav>
         <div class="fleet">
+          <div class="classes" role="group" aria-label="艇種">
+            <button data-class="420">420</button><button data-class="470">470</button>
+          </div>
           <label for="boats">使用艇</label>
           <select id="boats"></select>
           <button id="manage">艇の管理</button>
@@ -53,7 +59,7 @@
                   <button data-yaw="31">斜め</button><button data-yaw="0">横</button
                   ><button data-yaw="90">後ろ</button>
                 </div>
-                <button id="sails" aria-pressed="true">帆を隠す</button>
+                <button id="sails">帆を隠す</button>
               </div>
               <svg
                 id="boat"
@@ -110,7 +116,7 @@
               <p id="recheck"></p>
             </div>
             <details id="method">
-              <summary>実艇での測り方</summary>
+              <summary>実艇での測り方を見る</summary>
               <p id="how"></p>
             </details>
             <button id="plan" class="primary"></button>
@@ -135,6 +141,7 @@
               <label for="wind">風速</label
               ><select id="wind"></select
               ><a class="btn primary" id="trim" target="_blank" rel="noopener">TRIM NOTE を開く ↗</a>
+              <small>要通信</small>
             </div>
             <details>
               <summary>メーカーの数値例と出典</summary>
@@ -200,8 +207,8 @@
       <noscript>RIG NOTE を使うには JavaScript を有効にしてください。</noscript>
     </main>
     <footer class="wrap">
-      <a href="https://dit-lab.jp/">Created by Dit-Lab,(Daiki ITO)</a
-      ><span id="connection" role="status">RIG NOTE　/　420 &amp; 470</span>
+      <a data-dit-credit="footer" href="https://dit-lab.jp/profile/">Created by Dit-Lab,(Daiki ITO)</a>
+      <span id="connection" role="status">RIG NOTE　/　420 &amp; 470</span>
     </footer>
     <dialog id="boatDialog">
       <form id="boatForm">

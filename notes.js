@@ -134,6 +134,7 @@ export function instruction(c, k) {
 const pdf = (url, text) => '<a href="' + url + '" target="_blank" rel="noopener">' + text + ' ↗</a>'
 export function guide(c) {
   return (
+    '<p class="fine">出典のPDFを開くには通信が必要です。</p>' +
     (c === '420'
       ? '<p>' +
         pdf(north420, 'North M11 / M12・p.1') +

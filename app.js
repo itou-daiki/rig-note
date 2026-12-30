@@ -141,6 +141,7 @@ function select(b) {
     .filter((x) => x.c === b.c)
     .map((x) => option(x.id, x.name, b.id))
     .join('')
+  $('boats').title = b.name
   for (const el of all('.guide')) el.innerHTML = guide(b.c)
   route()
 }
@@ -391,7 +392,6 @@ function renderBoat() {
   attr(svg, 'valuenow', lab.angle)
   for (const b of all('[data-yaw]')) attr(b, 'pressed', +b.dataset.yaw === lab.angle)
   $('sails').textContent = lab.sails ? '帆を隠す' : '帆を表示'
-  attr($('sails'), 'pressed', lab.sails)
 }
 $('sails').onclick = () => {
   lab.sails = !lab.sails
@@ -557,7 +557,7 @@ function fieldGroup(keys, v) {
     return '<div class="wide sides">' + field('port', v) +
       '<svg viewBox="0 0 76 94" aria-label="上が艇首。左舷、右舷の順に記入" role="img">' +
       '<text x="38" y="12" text-anchor="middle" fill="currentColor" font-size="13">艇首</text>' +
-      '<path d="M38 18Q63 36 56 86Q38 91 20 86Q13 36 38 18Z" fill="#fff" stroke="currentColor" stroke-width="2"/>' +
+      '<path d="M38 18Q63 36 56 86Q38 91 20 86Q13 36 38 18Z" fill="var(--dit-paper)" stroke="currentColor" stroke-width="2"/>' +
       '<path d="M38 20V51M19 58L38 51L57 58" stroke="currentColor" stroke-width="2" fill="none"/>' +
       '<circle cx="38" cy="51" r="3" fill="currentColor"/>' +
       '<path class="port" d="M1 58H20"/><path class="star" d="M56 58H75"/></svg>' +
@@ -670,11 +670,11 @@ function measure() {
   const original = boat.logs.find((log) => log.id === v.id)
   showReference(v)
   $('saveTop').textContent = original ? '記録を更新' : '記録を保存'
-  $('editStatus').textContent =
-    (original
-      ? '追記・編集　' + boat.name + '　保存済み　' + labelOf(original, numberOf(original)) + '。'
-      : '新しい記録です。測っていない項目は空欄のままにします。') +
-    (locked ? '' : ' 下書きは自動保存します。')
+  const status = original
+    ? ['追記・編集　' + boat.name + '　保存済み', labelOf(original, numberOf(original)) + '。']
+    : ['新しい記録です。未測定の欄は空けておきます。']
+  if (!locked) status.push('下書きは自動保存します。')
+  $('editStatus').innerHTML = status.map(text => '<span>' + esc(text) + '</span>').join(' ')
   $('log').innerHTML =
     groups(boat.c)
       .map(([name, keys], i) => {
@@ -685,7 +685,7 @@ function measure() {
             '<p>同じ相手と上りを並走し、位置を入れ替えてもう一度。角度を揃えたときの艇速と、艇速を揃えたときの角度を比べます。</p>'
         if (i === 1)
           note =
-            '<details><summary>測り方を見る</summary>' +
+            '<details><summary>実艇での測り方を見る</summary>' +
             ['rake', 'bend', 'step', 'spread', 'deflect', boat.c === '420' ? 'chock' : 'pull']
               .map((k) => '<p><b>' + short[k] + '</b>　' + instruction(boat.c, k)[3] + '</p>')
               .join('') +
@@ -832,7 +832,7 @@ $('log').onsubmit = (e) => {
   toast(ok ? 'このブラウザに保存しました。' : 'タブ内のみに残っています。全艇をファイルに保存してください。')
 }
 const labelOf = (v, i) =>
-  v.date + '　#' + i + (v.wind ? '　' + v.wind + ' kt' : '') + (v.rake ? '　' + v.rake + ' mm' : '')
+  v.date + '　#' + i + (v.wind ? '　' + v.wind + '\u00a0kt' : '') + (v.rake ? '　' + v.rake + '\u00a0mm' : '')
 
 // Prefer this tab's pair. After a restart recover the last explicit selection on this device.
 const pairKey = (id) => key + '.pair.' + id
@@ -864,12 +864,15 @@ function rememberPair(id, pair, device = true) {
 }
 function logSummary(l) {
   const line = (name, value) => value ? '<p><b>' + name + '</b>　' + esc(value) + '</p>' : ''
-  const gauge = (value) => value ? value + ' 目盛' : '未測定'
+  const gauge = (side, value) =>
+    '<span>' + side + ' ' + (value ? esc(value) + ' 目盛' : '未測定') + '</span>'
   return (
     line('仮説', l.hypothesis) +
     line('調整', [short[l.focus], l.memo].filter(Boolean).join('　')) +
     line('計測条件', l.method) +
-    line('サイド', l.port || l.star ? '左舷 ' + gauge(l.port) + '　右舷 ' + gauge(l.star) : '') +
+    (l.port || l.star
+      ? '<p><b>サイド</b><span>' + gauge('左舷', l.port) + '　' + gauge('右舷', l.star) + '</span></p>'
+      : '') +
     line('用具', [l.mast, l.sail].filter(Boolean).join('　')) +
     line('並走', [l.partner, l.speed && '艇速 ' + l.speed, l.angle && '角度 ' + l.angle].filter(Boolean).join('　')) +
     line('観察', [l.helm, l.result].filter(Boolean).join('　')) +

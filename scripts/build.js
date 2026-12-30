@@ -8,6 +8,9 @@ const files = [
   'notes.js',
   'style.css',
   'mark.svg',
+  'dit-lab.svg',
+  'dit-chrome.css',
+  'dit-theme.js',
   '.nojekyll',
 ]
 await mkdir('dist', { recursive: true })

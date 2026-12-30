@@ -287,9 +287,9 @@ export function draw(c, m, ref, k, angle, sails) {
 export function detail(k, m, ref) {
   const a = m[k],
     b = ref[k],
-    hot = '#cb5114',
-    cold = '#638696',
-    dark = '#143a54'
+    hot = 'var(--dit-accent)',
+    cold = 'var(--sketch-line)',
+    dark = 'var(--dit-ink)'
   let g = ''
   const line = (pts, old = false) => path(pts, old ? cold : hot, old ? 2 : 3, 'none', old ? dashed : '')
   const ends = (a, b) => {
@@ -373,7 +373,7 @@ export function detail(k, m, ref) {
           ) +
           text(92, y - 3, 'D', dark, 11)
     }
-    g += dot([87, 12], 6, ice) + text(87, 94, '上から見る  ↑ 艇首', dark, 11, 'middle')
+    g += dot([87, 12], 6, dark) + text(87, 94, '上から見る  ↑ 艇首', dark, 11, 'middle')
   } else if (k === 'side') {
     g +=
       path(
@@ -409,22 +409,23 @@ export function detail(k, m, ref) {
     ])
     const mark = (v) => 69 + v * 7
     g += path([[105, 6], [105, 107], [312, 107]], dark, 3)
-    g += poly([[119, 30], [119, 94], [255, 107]], '#d8eeed', '#8cbbbc', 1)
-    g += path([[119, 30], [255, 107]], '#006e72', 3)
+    const luff = 'var(--luff)'
+    g += poly([[119, 30], [119, 94], [255, 107]], 'var(--jib)', luff, 1)
+    g += path([[119, 30], [255, 107]], luff, 3)
     if (stay && a !== b) g += line(outer(b), true)
     g += path(outer(m.stay), stay ? hot : cold, stay ? 3 : 2)
     g += path([[119, 30], [105, 10], [95, 14], [95, 98]], stay ? cold : hot, stay ? 2 : 3)
-    g += dot([105, 10], 4, ice) + dot([119, 30], 3, teal)
+    g += dot([105, 10], 4, dark) + dot([119, 30], 3, luff)
     if (!stay) {
       if (a !== b) g += line([[85, mark(b)], [102, mark(b)]], true)
       g += path([[84, mark(a)], [102, mark(a)]], hot, 4)
     }
     const label = (x, y, s, color = dark) =>
-      text(x, y, s, color, 14, 'start', 'font-weight="650" paint-order="stroke" stroke="white" stroke-width="3"')
+      text(x, y, s, color, 14, 'start', 'font-weight="650" paint-order="stroke" stroke="var(--dit-paper)" stroke-width="3"')
     g += label(4, 24, 'ジブ', stay ? dark : hot) + label(4, 42, 'ハリヤード', stay ? dark : hot)
     g += label(207, 19, 'フォアステイ', stay ? hot : dark)
     g += path([[245, 25], [232, 70 - (3 - m.stay) * 4.45]], cold, 1)
-    g += label(128, 87, 'ジブ前縁', '#006e72')
+    g += label(128, 87, 'ジブ前縁', luff)
     g += label(265, 98, '艇首')
     if (!stay) g += label(4, 84, '引き量の印')
   } else {

@@ -9,9 +9,10 @@ const engine = process.env.ENGINE === 'webkit' ? webkit : chromium
 const server = http.createServer((req, res) => {
   const file = new URL(req.url, 'http://127.0.0.1').pathname.slice('/rig-note/'.length) || 'index.html'
   if (
-    !['index.html', 'mark.svg', 'sw.js', 'app.js', 'style.css', 'diagram.js', 'rig.js', 'notes.js'].includes(
-      file,
-    )
+    ![
+      'index.html', 'mark.svg', 'sw.js', 'app.js', 'style.css', 'diagram.js', 'rig.js', 'notes.js',
+      'dit-lab.svg', 'dit-chrome.css', 'dit-theme.js',
+    ].includes(file)
   )
     return res.writeHead(404).end()
   const mime = { js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', html: 'text/html' }
@@ -132,7 +133,7 @@ async function repeatTrial(page, url, c) {
 // A reload in one tab doesn't exercise restoring the app after quitting the browser.
 async function coldStart(port, url) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-note-offline-'))
-  const open = () => engine.launchPersistentContext(dir, { timeout: 120000 })
+  const open = () => engine.launchPersistentContext(dir, { timeout: 120000, colorScheme: 'light' })
   const { newBoat, blank, archive } = await import('../rig.js')
   const boats = [newBoat('420', 'Test A'), newBoat('470', 'Test B')]
   const a = { ...blank('470'), id: crypto.randomUUID(), rake: '6740' }
@@ -149,6 +150,7 @@ async function coldStart(port, url) {
     await p.goto(address, { timeout: 60000 })
     await p.waitForFunction(() => document.querySelector('#connection')?.textContent.includes('準備完了'))
     await p.selectOption('#b', '1')
+    await p.click('[data-dit-theme-toggle]')
     const expected = await p.innerText('#table')
     assert.match(expected, /−15 mm/)
     await p.click('nav a[href="#measure"]')
@@ -158,6 +160,13 @@ async function coldStart(port, url) {
     ctx = await open()
     const resumed = await ctx.newPage()
     await resumed.goto(address, { timeout: 60000 })
+    assert.equal(await resumed.getAttribute('html', 'data-theme'), 'dark')
+    assert.equal(await resumed.getAttribute('[data-dit-theme-toggle]', 'aria-pressed'), 'true')
+    assert.ok(await resumed.locator('[data-dit-logo] img').evaluate(img => img.naturalWidth > 0))
+    assert.equal(await resumed.locator('[data-dit-theme-toggle]').evaluate(el =>
+      getComputedStyle(el, '::before').width), '22px')
+    await resumed.press('[data-dit-theme-toggle]', 'Enter')
+    assert.equal(await resumed.getAttribute('html', 'data-theme'), 'light')
     assert.equal(await resumed.innerText('#table'), expected)
     await resumed.click('nav a[href="#measure"]')
     assert.equal(await resumed.inputValue('#f-star'), '0')
@@ -208,7 +217,7 @@ async function coldStart(port, url) {
     await p.reload()
     await p.waitForSelector('#f-rake')
     assert.equal(await p.inputValue('#f-rake'), '6.731')
-    assert.match(await p.innerText('#editStatus'), /6717 mm/)
+    assert.match(await p.textContent('#editStatus'), /6717\u00a0mm/)
     assert.match(await p.innerText('#unit-rake'), /6731 mm/)
     assert.match(await p.innerText('#unit-step'), /3095 mm/)
     await p.fill('#f-rake', '6731')
@@ -219,7 +228,7 @@ async function coldStart(port, url) {
     await p.fill('#f-step', '3095')
     await p.click('#saveTop')
     await p.waitForSelector('#logs article')
-    assert.match(await p.innerText('#logs'), /6731 mm[\s\S]*艇尾の印[\s\S]*左舷 0 目盛.*右舷 未測定/)
+    assert.match(await p.innerText('#logs'), /6731\smm[\s\S]*艇尾の印[\s\S]*左舷 0 目盛.*右舷 未測定/)
     await start(port)
     await p.reload()
     await p.waitForSelector('#logs article')
